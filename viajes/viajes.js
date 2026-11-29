@@ -163,14 +163,31 @@ function onMapCreateClick(e){
  if(mapCreateMode==='route')addDraftStop([e.latlng.lat,e.latlng.lng],'Punto seleccionado en el mapa')
 }
 
-const orsStorageKey='au_ido_ors_key';
-function restoreOrsKey(){try{$('orsKey').value=localStorage.getItem(orsStorageKey)||''}catch{$('rememberOrsKey').checked=false}}
-$('rememberOrsKey').onchange=()=>{try{if($('rememberOrsKey').checked)localStorage.setItem(orsStorageKey,$('orsKey').value.trim());else localStorage.removeItem(orsStorageKey)}catch{$('rememberOrsKey').checked=false;draftStatus('No se puede guardar la clave en este navegador.')}};
-$('orsKey').addEventListener('input',()=>{try{if($('rememberOrsKey').checked)localStorage.setItem(orsStorageKey,$('orsKey').value.trim())}catch{$('rememberOrsKey').checked=false;draftStatus('No se puede guardar la clave en este navegador.')}});
-
-function storeRouteEditKey(){try{if($('routeEditRemember').checked)localStorage.setItem(orsStorageKey,$('routeEditKey').value.trim());else localStorage.removeItem(orsStorageKey)}catch{$('routeEditRemember').checked=false;$('routeEditStatus').textContent='No se puede recordar la clave en este navegador.'}}
-$('routeEditRemember').onchange=storeRouteEditKey;
-$('routeEditKey').addEventListener('input',()=>{if($('routeEditRemember').checked)storeRouteEditKey()});
+const orsStorageKey='au_ido_ors_key',vehicleWeightStorageKey='au_ido_vehicle_mma_t';
+function restoreVehicleWeight(){try{const stored=localStorage.getItem(vehicleWeightStorageKey),n=Number(stored);if(stored&&Number.isFinite(n)&&n>0&&n<=50){$('vehicleWeight').value=stored;$('routeEditWeight').value=stored}}catch{}}
+function rememberVehicleWeight(source,commit){
+ const value=$(source).value.trim(),other=source==='vehicleWeight'?'routeEditWeight':'vehicleWeight',n=Number(value);
+ if(value&&Number.isFinite(n)&&n>0&&n<=50){$(other).value=value;try{localStorage.setItem(vehicleWeightStorageKey,value)}catch{const message='No se puede recordar la MMA en este navegador.';if(source==='routeEditWeight')editRouteStatus(message);else draftStatus(message)}}
+ else if(commit){$(other).value='';try{localStorage.removeItem(vehicleWeightStorageKey)}catch{}}
+}
+for(const id of ['vehicleWeight','routeEditWeight']){ $(id).addEventListener('input',()=>rememberVehicleWeight(id,false));$(id).addEventListener('change',()=>rememberVehicleWeight(id,true)) }
+restoreVehicleWeight();
+const orsRememberPrefKey='au_ido_ors_remember';
+function restoreOrsKey(){
+ try{const remember=localStorage.getItem(orsRememberPrefKey)!=='false',key=remember?(localStorage.getItem(orsStorageKey)||''):'';$('rememberOrsKey').checked=remember;$('routeEditRemember').checked=remember;$('orsKey').value=key;$('routeEditKey').value=key}
+ catch{$('rememberOrsKey').checked=false;$('routeEditRemember').checked=false}
+}
+function updateRememberedOrsKey(source,checkbox){
+ const checked=$(checkbox).checked,otherCheckbox=checkbox==='rememberOrsKey'?'routeEditRemember':'rememberOrsKey',otherInput=source==='orsKey'?'routeEditKey':'orsKey',key=$(source).value.trim();
+ $(otherCheckbox).checked=checked;$(otherInput).value=key;
+ try{localStorage.setItem(orsRememberPrefKey,String(checked));if(checked&&key)localStorage.setItem(orsStorageKey,key);else localStorage.removeItem(orsStorageKey);return true}
+ catch{if(source==='routeEditKey')editRouteStatus('No se puede recordar la clave en este navegador.');else draftStatus('No se puede recordar la clave en este navegador.');return false}
+}
+for(const [input,checkbox] of [['orsKey','rememberOrsKey'],['routeEditKey','routeEditRemember']]){
+ $(checkbox).onchange=()=>updateRememberedOrsKey(input,checkbox);
+ $(input).addEventListener('input',()=>{if($(checkbox).checked)updateRememberedOrsKey(input,checkbox)});
+ $(input).addEventListener('change',()=>{if($(checkbox).checked)updateRememberedOrsKey(input,checkbox)});
+}
 function editRouteStatus(message){$('routeEditStatus').textContent=message;const panel=$('routeMapStatus');panel.textContent=message;panel.hidden=!routeEdit||routeEdit.mode!=='edit'}
 async function recalculateEditedSection(edit,index,indices,newPoint){
  if(routeEdit!==edit||edit.mode!=='edit')return;
@@ -178,6 +195,7 @@ async function recalculateEditedSection(edit,index,indices,newPoint){
  edit.recalculated=false;$('routeEditSave').disabled=true;
  const key=$('routeEditKey').value.trim(),number=id=>Number($(id).value),length=number('routeEditLength'),width=number('routeEditWidth'),height=number('routeEditHeight'),weight=number('routeEditWeight');
  if(!key){editRouteStatus('Introduce la clave de openrouteservice para recalcular por carretera.');drawMap(false);return}
+ if($('routeEditRemember').checked)updateRememberedOrsKey('routeEditKey','routeEditRemember');
  if(!(length>0&&length<=30&&width>0&&width<=5&&height>0&&height<=6&&weight>0&&weight<=50)){editRouteStatus('Comprueba las dimensiones e introduce la MMA de la ficha técnica.');drawMap(false);return}
  const at=indices.indexOf(index);if(at<0||!Array.isArray(newPoint)||!newPoint.every(Number.isFinite))return;
  const left=0,right=edit.coords.length-1,stops=[];
@@ -208,7 +226,7 @@ document.addEventListener('click',e=>{
  const trip=getSelected(),isEdit=b.dataset.routeEdit!==undefined,index=Number(isEdit?b.dataset.routeEdit:b.dataset.routeSplit),route=trip?.data.rutas?.[index];
  if(!owns(trip)||trip.id!==selectedMapTrip?.id||!route||!Array.isArray(route.coords)||route.coords.length<2)return;
  if(routeEdit&&!confirm('¿Descartar la edición del tramo que tienes abierta?'))return;
- cancelDraft();routeEdit={mode:isEdit?'edit':'split',tripId:trip.id,index,source:JSON.stringify(route),coords:route.coords.map(p=>[...p])};hiddenRoutes.delete(index);$('routeEditPanel').hidden=false;$('routeEditSave').hidden=!isEdit;$('routeEditSave').disabled=isEdit;$('routeMapStatus').hidden=!isEdit;$('routeEditRoadSettings').hidden=!isEdit;if(isEdit){try{$('routeEditKey').value=localStorage.getItem(orsStorageKey)||''}catch{$('routeEditKey').value='';$('routeEditRemember').checked=false}for(const [target,source] of [['routeEditLength','vehicleLength'],['routeEditWidth','vehicleWidth'],['routeEditHeight','vehicleHeight'],['routeEditWeight','vehicleWeight']])$(target).value=$(source).value;for(const [target,source] of [['routeEditAvoidTolls','avoidTolls'],['routeEditAvoidFerries','avoidFerries']])$(target).checked=$(source).checked}
+ cancelDraft();routeEdit={mode:isEdit?'edit':'split',tripId:trip.id,index,source:JSON.stringify(route),coords:route.coords.map(p=>[...p])};hiddenRoutes.delete(index);$('routeEditPanel').hidden=false;$('routeEditSave').hidden=!isEdit;$('routeEditSave').disabled=isEdit;$('routeMapStatus').hidden=!isEdit;$('routeEditRoadSettings').hidden=!isEdit;if(isEdit){restoreOrsKey();for(const [target,source] of [['routeEditLength','vehicleLength'],['routeEditWidth','vehicleWidth'],['routeEditHeight','vehicleHeight'],['routeEditWeight','vehicleWeight']])$(target).value=$(source).value;for(const [target,source] of [['routeEditAvoidTolls','avoidTolls'],['routeEditAvoidFerries','avoidFerries']])$(target).checked=$(source).checked}
  editRouteStatus(isEdit?'Introduce la clave y la MMA. Al mover un marcador se recalculará todo el tramo por carretera; el recorrido puede cambiar.':'Pulsa sobre el trazado del tramo para elegir el punto de división.');drawMap(false);
 });
 $('routeEditSave').onclick=async()=>{
@@ -249,6 +267,7 @@ $('draftCalculate').onclick=async()=>{
  const trip=getSelected(),serial=++requestSerial;if(!owns(trip)||mapCreateMode!=='route')return;
  if(draftPoints.length<2){draftStatus('Marca al menos dos puntos.');return}
  const key=$('orsKey').value.trim();if(!key){draftStatus('Para calcular por carretera necesitas tu clave de openrouteservice. Introdúcela en el campo indicado.');$('orsKey').focus();return}
+ if($('rememberOrsKey').checked)updateRememberedOrsKey('orsKey','rememberOrsKey');
  const number=id=>Number($(id).value),length=number('vehicleLength'),width=number('vehicleWidth'),height=number('vehicleHeight'),weight=number('vehicleWeight');
  if(!(length>0&&length<=30&&width>0&&width<=5&&height>0&&height<=6&&weight>0&&weight<=50)){draftStatus('Comprueba las dimensiones e introduce la MMA que aparece en la ficha técnica.');return}
  const points=draftPoints.map(p=>[p[1],p[0]]),avoid=[];if($('avoidTolls').checked)avoid.push('tollways');if($('avoidFerries').checked)avoid.push('ferries');
