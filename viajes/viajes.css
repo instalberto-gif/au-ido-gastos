@@ -39,3 +39,5 @@
 }
 
 .route-row{display:block}.route-main{display:flex;align-items:center;gap:8px}.route-row .route-visibility{flex:none;display:flex;align-items:center;gap:6px}.route-select{flex:1;min-width:0;padding:8px;border:0;border-radius:6px;background:transparent;color:inherit;text-align:left;cursor:pointer;overflow-wrap:anywhere}.route-select[aria-expanded="true"]{background:#f4f1ed;font-weight:700}.route-actions{display:flex;flex-wrap:wrap;gap:4px;padding:4px 0 6px}
+
+#gpx-wrap{position:relative}#routeMapStatus:not([hidden]){position:absolute;z-index:1000;left:12px;right:12px;bottom:12px;padding:10px 12px;background:#fff;color:#242426;border:1px solid #aaa;border-radius:8px;box-shadow:0 2px 6px #0003;font-size:13px}
