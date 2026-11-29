@@ -101,7 +101,16 @@ function drawMap(fit=true){
  if(routeEdit?.mode==='edit'){const coords=routeEdit.coords,step=Math.max(1,Math.ceil((coords.length-1)/30)),indices=[];for(let i=0;i<coords.length;i+=step)indices.push(i);if(indices[indices.length-1]!==coords.length-1)indices.push(coords.length-1);for(const i of indices){const marker=L.marker(coords[i],{draggable:true,title:'Arrastra para modificar el trazado'}).addTo(mapLayer);marker.on('dragend',()=>{const pos=marker.getLatLng();if(routeEdit?.mode==='edit'){routeEdit.coords[i]=[pos.lat,pos.lng];drawMap(false)}})}}
  for(const [pointIndex,p] of points.entries())if(Number.isFinite(p.lat)&&Number.isFinite(p.lon)){
   const kind=waypointIconName(p),icon=L.divIcon({className:'waypoint-icon',html:'<span aria-hidden="true">'+waypointIcons[kind]+'</span>',iconSize:[34,34],iconAnchor:[17,30]});
-  L.marker([p.lat,p.lon],{icon,title:p.nombre,bubblingMouseEvents:false}).bindPopup(esc(p.nombre)+(p.descripcion?'<br>'+esc(p.descripcion):'')).on('click',e=>{if(mapCreateMode==='route'){L.DomEvent.stopPropagation(e);addDraftStop([p.lat,p.lon],p.nombre);e.target.closePopup()}else if(mapCreateMode==='point'||mapCreateMode==='move'){L.DomEvent.stopPropagation(e);onMapCreateClick({latlng:{lat:p.lat,lng:p.lon}})}}).on('dblclick',e=>{L.DomEvent.stopPropagation(e);if(mapCreateMode||routeEdit||!owns(getSelected())||$('waypointEditor').open)return;e.target.closePopup();openWaypointEditor(null,pointIndex)}).addTo(mapLayer)
+  let popupTimer=null;const tripId=selectedMapTrip.id;
+  L.marker([p.lat,p.lon],{icon,title:p.nombre,bubblingMouseEvents:false}).on('click',e=>{
+   if(mapCreateMode==='route'){L.DomEvent.stopPropagation(e);addDraftStop([p.lat,p.lon],p.nombre);return}
+   if(mapCreateMode==='point'||mapCreateMode==='move'){L.DomEvent.stopPropagation(e);onMapCreateClick({latlng:{lat:p.lat,lng:p.lon}});return}
+   clearTimeout(popupTimer);const marker=e.target;
+   popupTimer=setTimeout(()=>{if(marker._map&&selectedMapTrip?.id===tripId&&!mapCreateMode&&!routeEdit&&!$('waypointEditor').open)L.popup({autoPan:false}).setLatLng([p.lat,p.lon]).setContent(esc(p.nombre)+(p.descripcion?'<br>'+esc(p.descripcion):'')).openOn(travelMap)},400)
+  }).on('dblclick',e=>{
+   L.DomEvent.stopPropagation(e);if(mapCreateMode||routeEdit||!owns(getSelected())||$('waypointEditor').open)return;
+   clearTimeout(popupTimer);travelMap.closePopup();openWaypointEditor(null,pointIndex)
+  }).addTo(mapLayer)
  }
  $('mapInfo').textContent=routes.length+' tramos · '+points.length+' puntos.';
  $('routeList').innerHTML=routes.length?routes.map((route,i)=>'<div class="route-row"><label><input type="checkbox" data-route-visible="'+i+'" '+(hiddenRoutes.has(i)?'':'checked')+'><span class="route-swatch" style="background:'+routeColor(i)+'"></span><span>'+esc(route.nombre||'Tramo '+(i+1))+'<small class="route-metrics">'+routeMetrics(route.coords)+'</small></span></label>'+(owns(selectedMapTrip)?'<button type="button" class="light route-delete" data-route-edit="'+i+'">Editar</button><button type="button" class="light route-delete" data-route-split="'+i+'">Dividir</button><button type="button" class="light route-delete" data-route-delete="'+i+'" aria-label="Eliminar '+esc(route.nombre||'tramo '+(i+1))+'">Eliminar</button>':'')+'</div>').join(''):'<p class="route-empty">Todavía no hay tramos GPX añadidos.</p>';
