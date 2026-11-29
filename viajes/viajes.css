@@ -22,3 +22,18 @@
 .route-row{flex-wrap:wrap}#routeEditPanel{padding:10px;background:#f4f1ed;border-radius:8px;margin:8px 0}
 
 .waypoint-icon .parking-badge{position:absolute;right:-5px;bottom:-4px;display:grid;place-items:center;width:15px;height:15px;border-radius:3px;background:#1768ad;color:#fff;border:1px solid #fff;font:bold 11px/1 Arial,sans-serif;box-shadow:0 1px 2px #0004}
+
+/* El panel ocupa la izquierda en pantalla completa y puede ocultarse. */
+.map-header-actions{display:flex;align-items:center;gap:8px}.map-header-actions [hidden]{display:none}
+.map-expanded .map-layout{grid-template-columns:minmax(290px,360px) minmax(0,1fr)}
+.map-expanded .map-sidebar{grid-column:1;grid-row:1;padding-left:0;padding-right:8px}
+.map-expanded .map-canvas-column{grid-column:2;grid-row:1}
+.map-expanded.sidebar-collapsed .map-layout{grid-template-columns:minmax(0,1fr)}
+.map-expanded.sidebar-collapsed .map-sidebar{display:none}
+.map-expanded.sidebar-collapsed .map-canvas-column{grid-column:1}
+@media(max-width:760px){
+ .map-header-actions{gap:4px;flex-wrap:wrap;justify-content:flex-end}
+ .map-expanded .map-layout{position:relative;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr);gap:0}
+ .map-expanded .map-canvas-column,.map-expanded.sidebar-collapsed .map-canvas-column{grid-column:1;grid-row:1;height:100%;min-height:0}
+ .map-expanded .map-sidebar{position:absolute;inset:0 auto 0 0;width:min(320px,85%);z-index:1200;padding:8px;background:#fff;box-shadow:2px 0 8px #0003}
+}
