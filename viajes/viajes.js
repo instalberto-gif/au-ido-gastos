@@ -246,8 +246,29 @@ $('addSavedStop').onclick=()=>{const value=$('savedStopSelect').value;if(value==
 function openWaypointEditor(coords,index){
  const trip=getSelected();if(!owns(trip)||trip.id!==selectedMapTrip?.id)return;
  const point=index===null?null:(trip.data.waypoints||[])[index];if(index!==null&&!point)return;
- waypointDraft={tripId:trip.id,index,coords};$('waypointTitle').textContent=point?'Editar punto':'Crear punto';$('waypointName').value=point?.nombre||'';$('waypointLat').value=String(point?.lat??coords?.lat??'');$('waypointLon').value=String(point?.lon??coords?.lon??'');$('waypointDescription').value=point?.descripcion||'';$('waypointIcon').value=waypointIconName(point);$('waypointError').textContent='';$('waypointEditor').showModal();$('waypointName').focus();
+ waypointDraft={tripId:trip.id,index,coords,source:point?JSON.stringify(point):null};$('waypointTitle').textContent=point?'Editar punto':'Crear punto';$('waypointName').value=point?.nombre||'';$('waypointLat').value=String(point?.lat??coords?.lat??'');$('waypointLon').value=String(point?.lon??coords?.lon??'');$('waypointDescription').value=point?.descripcion||'';$('waypointIcon').value=waypointIconName(point);$('waypointError').textContent='';$('waypointMove').hidden=!point;$('waypointDelete').hidden=!point;waypointDraft.initial=waypointFields();$('waypointEditor').showModal();$('waypointName').focus();
 }
+
+function waypointFields(){return JSON.stringify(['waypointName','waypointLat','waypointLon','waypointDescription','waypointIcon'].map(id=>$(id).value))}
+function currentWaypointDraft(){
+ const draft=waypointDraft,trip=getSelected(),point=draft?.index!==null?trip?.data.waypoints?.[draft?.index]:null;
+ if(!draft||!owns(trip)||trip.id!==draft.tripId||trip.id!==selectedMapTrip?.id||!point||JSON.stringify(point)!==draft.source){$('waypointError').textContent='El punto ha cambiado o ya no está disponible. Cierra y vuelve a abrir su ficha.';return null}
+ return {draft,trip,point};
+}
+$('waypointMove').onclick=()=>{
+ const current=currentWaypointDraft();if(!current)return;
+ if(waypointFields()!==current.draft.initial&&!confirm('Los cambios de esta ficha no se han guardado. ¿Quieres descartarlos y mover el punto?'))return;
+ if(routeEdit&&!confirm('¿Descartar la edición del tramo que tienes abierta?'))return;
+ const index=current.draft.index;$('waypointEditor').close();cancelDraft();if(routeEdit){routeEdit=null;$('routeEditPanel').hidden=true;drawMap(false)}mapCreateMode='move';movingPointIndex=index;$('mapInfo').textContent='Pulsa en el mapa la nueva ubicación del punto.';
+};
+$('waypointDelete').onclick=async()=>{
+ const current=currentWaypointDraft();if(!current)return;
+ if(!confirm('¿Eliminar el punto «'+current.point.nombre+'» de este viaje?'))return;
+ const ids=['waypointSave','waypointMove','waypointDelete','waypointCancel'];ids.forEach(id=>$(id).disabled=true);
+ try{const points=current.trip.data.waypoints.filter((_,i)=>i!==current.draft.index);await saveTravel(current.trip,{...current.trip.data,waypoints:points});$('waypointEditor').close();if(chosenId===current.trip.id){selectedPointIndex=null;selectedMapTrip=getSelected();drawMap(false);$('mapInfo').textContent+=' Punto eliminado.'}}
+ catch(error){$('waypointError').textContent=error.message}finally{ids.forEach(id=>$(id).disabled=false)}
+};
+
 $('waypointCancel').onclick=()=>$('waypointEditor').close();
 $('waypointEditor').addEventListener('close',()=>{waypointDraft=null});
 $('waypointForm').onsubmit=async e=>{
@@ -259,7 +280,7 @@ $('waypointForm').onsubmit=async e=>{
  const icon=Object.prototype.hasOwnProperty.call(waypointIcons,$('waypointIcon').value)?$('waypointIcon').value:'punto',points=trip.data.waypoints||[];
  if(draft.index!==null&&!points[draft.index]){$('waypointError').textContent='El punto ya no está disponible.';return}
  const updated=draft.index===null?[...points,{nombre:name,descripcion:description,icono:icon,lat,lon}]:points.map((p,i)=>i===draft.index?{...p,nombre:name,descripcion:description,icono:icon,lat,lon}:p);
- $('waypointSave').disabled=true;try{await saveTravel(trip,{...trip.data,waypoints:updated});$('waypointEditor').close();if(chosenId===trip.id){selectedMapTrip=getSelected();drawMap(false);$('mapInfo').textContent+=' Punto guardado.'}}catch(x){$('waypointError').textContent=x.message}finally{$('waypointSave').disabled=false}
+ $('waypointSave').disabled=true;$('waypointMove').disabled=true;$('waypointDelete').disabled=true;$('waypointCancel').disabled=true;try{await saveTravel(trip,{...trip.data,waypoints:updated});$('waypointEditor').close();if(chosenId===trip.id){selectedMapTrip=getSelected();drawMap(false);$('mapInfo').textContent+=' Punto guardado.'}}catch(x){$('waypointError').textContent=x.message}finally{$('waypointSave').disabled=false;$('waypointMove').disabled=false;$('waypointDelete').disabled=false;$('waypointCancel').disabled=false}
 };
 document.addEventListener('click',async e=>{
  const moveStop=e.target.closest('[data-draft-up],[data-draft-down]');if(moveStop){const up=moveStop.dataset.draftUp!==undefined,i=Number(up?moveStop.dataset.draftUp:moveStop.dataset.draftDown),k=up?i-1:i+1;if(mapCreateMode==='route'&&Number.isInteger(i)&&i>=0&&k>=0&&i<draftPoints.length&&k<draftPoints.length){[draftPoints[i],draftPoints[k]]=[draftPoints[k],draftPoints[i]];[draftLabels[i],draftLabels[k]]=[draftLabels[k],draftLabels[i]];calculatedRoute=null;requestSerial++;renderDraftStops();draftStatus('Orden actualizado. Vuelve a crear la ruta.');drawMap(false)}return}
