@@ -66,9 +66,30 @@ $('importBtn').onclick=()=>$('file').click();$('file').onchange=async e=>{try{co
 
 
 
-let selectedMapTrip=null,travelMap=null,mapLayer=null;
-function openMap(){selectedMapTrip=getSelected();if(!selectedMapTrip)return;let linked=null;try{linked=myMapsLinks(selectedMapTrip.data.myMapsUrl)}catch{}const google=selectedMapTrip.data.mapProvider==='mymaps'&&linked;$('mymaps-wrap').hidden=!google;$('gpx-wrap').hidden=!!google;$('pointList').hidden=!!google;$('mapControls').hidden=!!google||!owns(selectedMapTrip);if(google){if($('mymaps-frame').getAttribute('src')!==linked.embed)$('mymaps-frame').src=linked.embed;$('mymaps-external').href=linked.viewer;$('mapInfo').textContent='Google My Maps · '+selectedMapTrip.data.nombre;return}$('mymaps-frame').removeAttribute('src');if(!window.L){$('mapInfo').textContent='No se ha podido cargar el mapa. Comprueba la conexión a internet.';return}if(!travelMap){travelMap=L.map('travelMap').setView([40,-3],5);L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap contributors'}).addTo(travelMap);mapLayer=L.featureGroup().addTo(travelMap)}drawMap();setTimeout(()=>travelMap.invalidateSize(),100)}
-function drawMap(){if(!travelMap||!selectedMapTrip)return;mapLayer.clearLayers();const routes=selectedMapTrip.data.rutas||[],points=selectedMapTrip.data.waypoints||[];for(const route of routes)if(route.coords?.length>1)L.polyline(route.coords,{color:'#d90c26',weight:4}).bindTooltip(esc(route.nombre)).addTo(mapLayer);for(const p of points)if(Number.isFinite(p.lat)&&Number.isFinite(p.lon))L.marker([p.lat,p.lon]).bindPopup(esc(p.nombre)).addTo(mapLayer);$('mapInfo').textContent=routes.length+' rutas · '+points.length+' puntos.';$('pointList').innerHTML=points.map((p,i)=>'<button type="button" class="light" data-point="'+i+'">'+esc(p.nombre)+'</button>').join('');if(mapLayer.getLayers().length)travelMap.fitBounds(mapLayer.getBounds(),{padding:[22,22],maxZoom:14});else travelMap.setView([40,-3],5)}
+let selectedMapTrip=null,travelMap=null,mapLayer=null,mapTripId='',hiddenRoutes=new Set();
+const routeColor=i=>'hsl('+Math.round((i*137.508)%360)+' 72% 40%)';
+function openMap(){selectedMapTrip=getSelected();if(!selectedMapTrip)return;if(mapTripId!==selectedMapTrip.id){mapTripId=selectedMapTrip.id;hiddenRoutes.clear();}let linked=null;try{linked=myMapsLinks(selectedMapTrip.data.myMapsUrl)}catch{}const google=selectedMapTrip.data.mapProvider==='mymaps'&&linked;$('mymaps-wrap').hidden=!google;$('gpx-wrap').hidden=!!google;$('pointList').hidden=!!google;$('routeSection').hidden=!!google;$('mapControls').hidden=!!google||!owns(selectedMapTrip);if(google){if($('mymaps-frame').getAttribute('src')!==linked.embed)$('mymaps-frame').src=linked.embed;$('mymaps-external').href=linked.viewer;$('mapInfo').textContent='Google My Maps · '+selectedMapTrip.data.nombre;return}$('mymaps-frame').removeAttribute('src');if(!window.L){$('mapInfo').textContent='No se ha podido cargar el mapa. Comprueba la conexión a internet.';return}if(!travelMap){travelMap=L.map('travelMap').setView([40,-3],5);L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap contributors'}).addTo(travelMap);mapLayer=L.featureGroup().addTo(travelMap)}drawMap();setTimeout(()=>travelMap.invalidateSize(),100)}
+function drawMap(fit=true){
+ if(!travelMap||!selectedMapTrip)return;
+ mapLayer.clearLayers();const routes=selectedMapTrip.data.rutas||[],points=selectedMapTrip.data.waypoints||[];
+ routes.forEach((route,i)=>{if(!hiddenRoutes.has(i)&&route.coords?.length>1)L.polyline(route.coords,{color:routeColor(i),weight:4}).bindTooltip(esc(route.nombre||'Tramo '+(i+1))).addTo(mapLayer)});
+ for(const p of points)if(Number.isFinite(p.lat)&&Number.isFinite(p.lon))L.marker([p.lat,p.lon]).bindPopup(esc(p.nombre)).addTo(mapLayer);
+ $('mapInfo').textContent=routes.length+' tramos · '+points.length+' puntos.';
+ $('routeList').innerHTML=routes.length?routes.map((route,i)=>'<div class="route-row"><label><input type="checkbox" data-route-visible="'+i+'" '+(hiddenRoutes.has(i)?'':'checked')+'><span class="route-swatch" style="background:'+routeColor(i)+'"></span><span>'+esc(route.nombre||'Tramo '+(i+1))+'</span></label>'+(owns(selectedMapTrip)?'<button type="button" class="light route-delete" data-route-delete="'+i+'" aria-label="Eliminar '+esc(route.nombre||'tramo '+(i+1))+'">Eliminar</button>':'')+'</div>').join(''):'<p class="route-empty">Todavía no hay tramos GPX añadidos.</p>';
+ $('pointList').innerHTML=points.map((p,i)=>'<button type="button" class="light" data-point="'+i+'">'+esc(p.nombre)+'</button>').join('');
+ if(fit){if(mapLayer.getLayers().length)travelMap.fitBounds(mapLayer.getBounds(),{padding:[22,22],maxZoom:14});else travelMap.setView([40,-3],5)}
+}
+document.addEventListener('change',e=>{const value=e.target.dataset.routeVisible;if(value===undefined||!selectedMapTrip)return;const i=Number(value);if(!Number.isInteger(i))return;if(e.target.checked)hiddenRoutes.delete(i);else hiddenRoutes.add(i);drawMap(false)});
+document.addEventListener('click',async e=>{
+ const button=e.target.closest('[data-route-delete]');if(!button)return;
+ const trip=getSelected(),i=Number(button.dataset.routeDelete),routes=trip?.data.rutas;
+ if(!trip||!owns(trip)||trip.id!==selectedMapTrip?.id||!Array.isArray(routes)||!Number.isInteger(i)||i<0||i>=routes.length)return;
+ const route=routes[i],name=route.nombre||'Tramo '+(i+1);
+ if(!confirm('¿Eliminar el tramo «'+name+'» de este viaje? Los puntos de interés se conservan.'))return;
+ button.disabled=true;
+ try{await saveTravel(trip,{...trip.data,rutas:routes.filter((_,n)=>n!==i)});hiddenRoutes.clear();if(chosenId===trip.id){selectedMapTrip=getSelected();drawMap(false);$('mapInfo').textContent+=' Tramo eliminado.'}}
+ catch(error){$('mapInfo').textContent=error.message;button.disabled=false}
+});
 document.addEventListener('click',e=>{const b=e.target.closest('[data-point]');if(!b||!travelMap)return;const p=selectedMapTrip.data.waypoints[Number(b.dataset.point)];if(p)travelMap.setView([p.lat,p.lon],14)});
 
 $('importGpx').onclick=()=>$('gpxFile').click();
