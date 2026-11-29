@@ -20,3 +20,5 @@
 .waypoint-list{list-style:decimal;margin:0;padding-left:24px}.waypoint-row{padding:4px 0;border-bottom:1px solid #eee}.point-list .waypoint-select{display:block;text-align:left;width:100%;padding:8px;border:0;border-radius:6px;background:transparent;color:inherit;cursor:pointer}.point-list .waypoint-select[aria-pressed="true"]{background:#f4f1ed;font-weight:700}.waypoint-actions{display:flex;flex-wrap:wrap;gap:2px;padding:4px 0 6px}.point-list{max-height:320px}
 
 .route-row{flex-wrap:wrap}#routeEditPanel{padding:10px;background:#f4f1ed;border-radius:8px;margin:8px 0}
+
+.waypoint-icon .parking-badge{position:absolute;right:-5px;bottom:-4px;display:grid;place-items:center;width:15px;height:15px;border-radius:3px;background:#1768ad;color:#fff;border:1px solid #fff;font:bold 11px/1 Arial,sans-serif;box-shadow:0 1px 2px #0004}

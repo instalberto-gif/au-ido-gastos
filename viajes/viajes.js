@@ -73,7 +73,7 @@ function closeMapView(){const panel=$('mapPanel');if(!panel?.classList.contains(
 $('mapFullscreen').onclick=()=>{const panel=$('mapPanel');if(panel.classList.contains('map-expanded')){closeMapView();return}setExpandedMap(true);if(panel.requestFullscreen){try{const result=panel.requestFullscreen();if(result?.catch)result.catch(()=>{})}catch{}}};
 document.addEventListener('fullscreenchange',()=>{const panel=$('mapPanel');if(panel.classList.contains('map-expanded')&&!document.fullscreenElement)closeMapView()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('mapPanel').classList.contains('map-expanded')&&!$('waypointEditor').open&&!$('waypointMethod').open)closeMapView()});
-const waypointIcons={punto:'📍',autocaravana:'🚐',edificio:'🏛️',restaurante:'🍴',ciudad:'🏙️',puerto:'⚓',tienda:'🛍️',naturaleza:'🌳'};
+const waypointIcons={punto:'📍',autocaravana:'🚐 🅿️',camping:'🏕️',edificio:'🏛️',restaurante:'🍴',ciudad:'🏙️',puerto:'⚓',tienda:'🛍️',naturaleza:'🌳'};
 const waypointIconName=p=>Object.prototype.hasOwnProperty.call(waypointIcons,p?.icono)?p.icono:'punto';
 const routeColor=i=>'hsl('+Math.round((i*137.508)%360)+' 72% 40%)';
 function routeDistanceKm(coords){
@@ -100,7 +100,7 @@ function drawMap(fit=true){
  routes.forEach((route,i)=>{const coords=routeEdit?.mode==='edit'&&routeEdit.index===i?routeEdit.coords:route.coords;if(!hiddenRoutes.has(i)&&coords?.length>1)L.polyline(coords,{color:routeColor(i),weight:4}).bindTooltip(esc(route.nombre||'Tramo '+(i+1))).addTo(mapLayer)});
  if(routeEdit?.mode==='edit'){const coords=routeEdit.coords,step=Math.max(1,Math.ceil((coords.length-1)/30)),indices=[];for(let i=0;i<coords.length;i+=step)indices.push(i);if(indices[indices.length-1]!==coords.length-1)indices.push(coords.length-1);for(const i of indices){const marker=L.marker(coords[i],{draggable:true,title:'Arrastra para modificar el trazado'}).addTo(mapLayer);marker.on('dragend',()=>{const pos=marker.getLatLng();if(routeEdit?.mode==='edit'){routeEdit.coords[i]=[pos.lat,pos.lng];drawMap(false)}})}}
  for(const [pointIndex,p] of points.entries())if(Number.isFinite(p.lat)&&Number.isFinite(p.lon)){
-  const kind=waypointIconName(p),icon=L.divIcon({className:'waypoint-icon',html:'<span aria-hidden="true">'+waypointIcons[kind]+'</span>',iconSize:[34,34],iconAnchor:[17,30]});
+  const kind=waypointIconName(p),icon=L.divIcon({className:'waypoint-icon',html:kind==='autocaravana'?'<span aria-hidden="true">🚐<b class="parking-badge">P</b></span>':'<span aria-hidden="true">'+waypointIcons[kind]+'</span>',iconSize:[34,34],iconAnchor:[17,30]});
   let popupTimer=null;const tripId=selectedMapTrip.id;
   L.marker([p.lat,p.lon],{icon,title:p.nombre,bubblingMouseEvents:false}).on('click',e=>{
    if(mapCreateMode==='route'){L.DomEvent.stopPropagation(e);addDraftStop([p.lat,p.lon],p.nombre);return}
