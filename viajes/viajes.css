@@ -3,3 +3,5 @@
 .people-list{margin-top:10px;max-height:220px;overflow:auto;border:1px solid var(--line);border-radius:9px;padding:8px}.person-choice{display:flex;align-items:center;gap:10px;padding:9px;margin:0;border-radius:7px;cursor:pointer;font-weight:400}.person-choice:hover{background:#f7f3ef}.person-choice input{display:block;width:18px;height:18px;flex-shrink:0;margin:0;accent-color:var(--red)}.person-choice span{min-width:0;overflow-wrap:anywhere}.person-choice strong{display:block;font-size:13px}.person-choice small{display:block;color:var(--muted);font-size:11px}
 
 #mymaps-frame{display:block;width:100%;height:520px;border:0;border-radius:10px;background:#eee}@media(max-width:650px){#mymaps-frame{height:440px}}
+
+.route-row{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid #eee}.route-row label{display:flex;align-items:center;gap:9px;flex:1;min-width:0;overflow-wrap:anywhere}.route-row input{width:auto;flex:none}.route-swatch{display:inline-block;width:18px;height:5px;border-radius:4px;flex:none}.route-delete{flex:none;font-size:12px}.route-empty{color:#777;font-size:13px}
