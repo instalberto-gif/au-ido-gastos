@@ -99,7 +99,7 @@ function drawMap(fit=true){
  if(!travelMap||!selectedMapTrip)return;
  mapLayer.clearLayers();const routes=selectedMapTrip.data.rutas||[],points=selectedMapTrip.data.waypoints||[];
  routes.forEach((route,i)=>{const coords=routeEdit?.mode==='edit'&&routeEdit.index===i?routeEdit.coords:route.coords;if(!hiddenRoutes.has(i)&&coords?.length>1)L.polyline(coords,{color:routeColor(i),weight:4}).bindTooltip(esc(route.nombre||'Tramo '+(i+1))).addTo(mapLayer)});
- if(routeEdit?.mode==='edit'){const coords=routeEdit.coords,step=Math.max(1,Math.ceil((coords.length-1)/30)),indices=[];for(let i=0;i<coords.length;i+=step)indices.push(i);if(indices[indices.length-1]!==coords.length-1)indices.push(coords.length-1);for(const i of indices){const marker=L.marker(coords[i],{draggable:true,title:'Arrastra para modificar el trazado'}).addTo(mapLayer);marker.on('dragend',()=>{const pos=marker.getLatLng();if(routeEdit?.mode==='edit'){routeEdit.coords[i]=[pos.lat,pos.lng];drawMap(false)}})}}
+ if(routeEdit?.mode==='edit'){const edit=routeEdit,coords=edit.coords,step=Math.max(1,Math.ceil((coords.length-1)/30)),indices=[];for(let i=0;i<coords.length;i+=step)indices.push(i);if(indices[indices.length-1]!==coords.length-1)indices.push(coords.length-1);for(const i of indices){const marker=L.marker(coords[i],{draggable:true,title:'Arrastra para recalcular por carretera'}).addTo(mapLayer);marker.on('dragend',()=>{const pos=marker.getLatLng();recalculateEditedSection(edit,i,indices,[pos.lat,pos.lng])})}}
  for(const [pointIndex,p] of points.entries())if(Number.isFinite(p.lat)&&Number.isFinite(p.lon)){
   const kind=waypointIconName(p),icon=L.divIcon({className:'waypoint-icon',html:kind==='autocaravana'?'<span aria-hidden="true">🚐<b class="parking-badge">P</b></span>':'<span aria-hidden="true">'+waypointIcons[kind]+'</span>',iconSize:[34,34],iconAnchor:[17,30]});
   let popupTimer=null;const tripId=selectedMapTrip.id;
@@ -167,14 +167,46 @@ const orsStorageKey='au_ido_ors_key';
 function restoreOrsKey(){try{$('orsKey').value=localStorage.getItem(orsStorageKey)||''}catch{$('rememberOrsKey').checked=false}}
 $('rememberOrsKey').onchange=()=>{try{if($('rememberOrsKey').checked)localStorage.setItem(orsStorageKey,$('orsKey').value.trim());else localStorage.removeItem(orsStorageKey)}catch{$('rememberOrsKey').checked=false;draftStatus('No se puede guardar la clave en este navegador.')}};
 $('orsKey').addEventListener('input',()=>{try{if($('rememberOrsKey').checked)localStorage.setItem(orsStorageKey,$('orsKey').value.trim())}catch{$('rememberOrsKey').checked=false;draftStatus('No se puede guardar la clave en este navegador.')}});
+
+function storeRouteEditKey(){try{if($('routeEditRemember').checked)localStorage.setItem(orsStorageKey,$('routeEditKey').value.trim());else localStorage.removeItem(orsStorageKey)}catch{$('routeEditRemember').checked=false;$('routeEditStatus').textContent='No se puede recordar la clave en este navegador.'}}
+$('routeEditRemember').onchange=storeRouteEditKey;
+$('routeEditKey').addEventListener('input',()=>{if($('routeEditRemember').checked)storeRouteEditKey()});
+async function recalculateEditedSection(edit,index,indices,newPoint){
+ if(routeEdit!==edit||edit.mode!=='edit')return;
+ if(routeEditBusy){$('routeEditStatus').textContent='Espera a que termine el cálculo actual.';drawMap(false);return}
+ const key=$('routeEditKey').value.trim(),number=id=>Number($(id).value),length=number('routeEditLength'),width=number('routeEditWidth'),height=number('routeEditHeight'),weight=number('routeEditWeight');
+ if(!key){$('routeEditStatus').textContent='Introduce la clave de openrouteservice para recalcular por carretera.';drawMap(false);return}
+ if(!(length>0&&length<=30&&width>0&&width<=5&&height>0&&height<=6&&weight>0&&weight<=50)){$('routeEditStatus').textContent='Comprueba las dimensiones e introduce la MMA de la ficha técnica.';drawMap(false);return}
+ const at=indices.indexOf(index);if(at<0||!Array.isArray(newPoint)||!newPoint.every(Number.isFinite))return;
+ const left=indices[Math.max(0,at-1)],right=indices[Math.min(indices.length-1,at+1)],stops=[];
+ if(at>0)stops.push(edit.coords[left]);stops.push(newPoint);if(at<indices.length-1)stops.push(edit.coords[right]);
+ if(stops.length<2)return;
+ const avoid=[];if($('routeEditAvoidTolls').checked)avoid.push('tollways');if($('routeEditAvoidFerries').checked)avoid.push('ferries');
+ const body={coordinates:stops.map(p=>[p[1],p[0]]),options:{vehicle_type:'hgv',profile_params:{restrictions:{length,width,height,weight}},...(avoid.length?{avoid_features:avoid}:{})}};
+ routeEditBusy=true;$('routeEditSave').disabled=true;$('routeEditStatus').textContent='Recalculando por carretera…';
+ try{
+  const response=await fetch('https://api.heigit.org/openrouteservice/v2/directions/driving-hgv/geojson',{method:'POST',headers:{Authorization:key,'Content-Type':'application/json'},body:JSON.stringify(body)});
+  if(!response.ok){let message='No se ha podido recalcular la ruta (HTTP '+response.status+').';try{const data=await response.json();if(data?.error?.message)message+=' '+data.error.message}catch{}throw Error(message)}
+  const data=await response.json(),line=data.features?.[0]?.geometry;
+  if(line?.type!=='LineString'||!Array.isArray(line.coordinates)||line.coordinates.length<2)throw Error('El servicio no ha devuelto una carretera válida. Prueba más cerca de una vía.');
+  let raw=line.coordinates.map(p=>[Number(p[1]),Number(p[0])]);
+  if(raw.some(p=>!Number.isFinite(p[0])||!Number.isFinite(p[1])||Math.abs(p[0])>90||Math.abs(p[1])>180))throw Error('El servicio ha devuelto coordenadas no válidas.');
+  const step=Math.max(1,Math.ceil(raw.length/4000)),part=raw.filter((p,i)=>i%step===0||i===raw.length-1);
+  if(routeEdit!==edit)return;
+  edit.coords=[...edit.coords.slice(0,left),...part,...edit.coords.slice(right+1)];
+  $('routeEditStatus').textContent='Recorrido recalculado por carretera. Revísalo y pulsa Guardar trazado. Las restricciones pueden estar incompletas.';
+ }catch(error){if(routeEdit===edit)$('routeEditStatus').textContent=error.message||'No se ha podido contactar con el servicio de rutas.'}
+ finally{routeEditBusy=false;$('routeEditSave').disabled=false;if(routeEdit===edit)drawMap(false)}
+}
+
 $('routeEditCancel').onclick=()=>{routeEdit=null;$('routeEditPanel').hidden=true;drawMap(false)};
 document.addEventListener('click',e=>{
  const b=e.target.closest('[data-route-edit],[data-route-split]');if(!b||routeEditBusy)return;
  const trip=getSelected(),isEdit=b.dataset.routeEdit!==undefined,index=Number(isEdit?b.dataset.routeEdit:b.dataset.routeSplit),route=trip?.data.rutas?.[index];
  if(!owns(trip)||trip.id!==selectedMapTrip?.id||!route||!Array.isArray(route.coords)||route.coords.length<2)return;
  if(routeEdit&&!confirm('¿Descartar la edición del tramo que tienes abierta?'))return;
- cancelDraft();routeEdit={mode:isEdit?'edit':'split',tripId:trip.id,index,source:JSON.stringify(route),coords:route.coords.map(p=>[...p])};hiddenRoutes.delete(index);$('routeEditPanel').hidden=false;$('routeEditSave').hidden=!isEdit;
- $('routeEditStatus').textContent=isEdit?'Arrastra los marcadores azules y pulsa Guardar trazado. La edición es manual y no sigue carreteras automáticamente.':'Pulsa sobre el trazado del tramo para elegir el punto de división.';drawMap(false);
+ cancelDraft();routeEdit={mode:isEdit?'edit':'split',tripId:trip.id,index,source:JSON.stringify(route),coords:route.coords.map(p=>[...p])};hiddenRoutes.delete(index);$('routeEditPanel').hidden=false;$('routeEditSave').hidden=!isEdit;$('routeEditRoadSettings').hidden=!isEdit;if(isEdit){try{$('routeEditKey').value=localStorage.getItem(orsStorageKey)||''}catch{$('routeEditKey').value='';$('routeEditRemember').checked=false}for(const [target,source] of [['routeEditLength','vehicleLength'],['routeEditWidth','vehicleWidth'],['routeEditHeight','vehicleHeight'],['routeEditWeight','vehicleWeight']])$(target).value=$(source).value;for(const [target,source] of [['routeEditAvoidTolls','avoidTolls'],['routeEditAvoidFerries','avoidFerries']])$(target).checked=$(source).checked}
+ $('routeEditStatus').textContent=isEdit?'Introduce la clave y la MMA, arrastra un marcador azul y se recalculará ese tramo por carretera. Revisa el resultado antes de guardarlo.':'Pulsa sobre el trazado del tramo para elegir el punto de división.';drawMap(false);
 });
 $('routeEditSave').onclick=async()=>{
  const trip=getSelected(),edit=routeEdit;if(routeEditBusy||!edit||edit.mode!=='edit'||!owns(trip)||trip.id!==edit.tripId||!trip.data.rutas?.[edit.index])return;
