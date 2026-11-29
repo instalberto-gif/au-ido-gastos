@@ -272,22 +272,61 @@ $('exportMapGpx').onclick=()=>{
  gpx+='</gpx>';const url=URL.createObjectURL(new Blob([gpx],{type:'application/gpx+xml'})),a=document.createElement('a');a.href=url;a.download='AU-Ido-rutas.gpx';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 };
 
+
+function parsePointKml(text){
+ const xml=new DOMParser().parseFromString(text,'application/xml');
+ if(xml.querySelector('parsererror')||xml.documentElement.localName!=='kml')throw Error('El archivo KML no es válido.');
+ const placemarks=Array.from(xml.getElementsByTagNameNS('*','Placemark')),points=[];
+ for(const mark of placemarks){
+  const direct=name=>Array.from(mark.children).find(e=>e.localName===name)?.textContent?.trim()||'';
+  const name=(direct('name')||'Punto').slice(0,120),description=direct('description').slice(0,500);
+  for(const point of mark.getElementsByTagNameNS('*','Point')){
+   const coordinate=point.getElementsByTagNameNS('*','coordinates')[0]?.textContent?.trim().split(/\s+/)[0]||'',values=coordinate.split(',');
+   if(values.length<2||!values[0].trim()||!values[1].trim())continue;
+   const lon=Number(values[0]),lat=Number(values[1]);
+   if(Number.isFinite(lat)&&Number.isFinite(lon)&&Math.abs(lat)<=90&&Math.abs(lon)<=180)points.push({lat,lon,nombre:name,descripcion:description,icono:'punto'});
+  }
+ }
+ return points;
+}
+async function kmzPoints(file){
+ if(!window.JSZip)throw Error('No se ha podido cargar el lector de archivos KMZ. Recarga la página e inténtalo de nuevo.');
+ let zip;try{zip=await JSZip.loadAsync(await file.arrayBuffer())}catch{throw Error('El archivo KMZ no es válido.')}
+ const entries=Object.values(zip.files).filter(e=>!e.dir&&/\.kml$/i.test(e.name));
+ if(!entries.length)throw Error('El archivo KMZ no contiene ningún documento KML.');
+ if(entries.length>20)throw Error('El archivo KMZ contiene demasiados documentos KML.');
+ let size=0,points=[];
+ for(const entry of entries){
+  const length=entry._data?.uncompressedSize;if(!Number.isSafeInteger(length)||length<0)throw Error('No se puede comprobar el tamaño del contenido KMZ.');
+  size+=length;if(size>10*1024*1024)throw Error('Los documentos KML del KMZ superan 10 MB.');
+  const data=await entry.async('uint8array');if(data.length!==length)throw Error('El contenido del KMZ no es válido.');
+  points.push(...parsePointKml(new TextDecoder('utf-8').decode(data)));if(points.length>3000)throw Error('El archivo contiene más de 3000 puntos.');
+ }
+ return points;
+}
 $('importGpx').onclick=()=>$('gpxFile').click();
 $('gpxFile').onchange=async e=>{
  try{
-  const f=e.target.files[0];if(!f)return;if(!selectedMapTrip||selectedMapTrip.id!==chosenId||selectedMapTrip.owner_id!==userId())throw Error('Solo el propietario puede añadir rutas.');
+  const f=e.target.files[0],trip=getSelected();if(!f)return;if(!owns(trip)||trip.id!==selectedMapTrip?.id)throw Error('Solo el propietario puede importar archivos.');
   if(f.size>10*1024*1024)throw Error('El archivo supera 10 MB.');
-  const xml=new DOMParser().parseFromString(await f.text(),'application/xml');if(xml.querySelector('parsererror')||xml.documentElement.localName!=='gpx')throw Error('El archivo GPX no es válido.');
-  const all=Array.from(xml.getElementsByTagNameNS('*','trkseg'));const rte=Array.from(xml.getElementsByTagNameNS('*','rte'));const existingRoutes=selectedMapTrip.data.rutas||[],existingPoints=selectedMapTrip.data.waypoints||[];
-  function position(n){let lat=Number(n.getAttribute('lat')),lon=Number(n.getAttribute('lon'));return n.hasAttribute('lat')&&n.hasAttribute('lon')&&Number.isFinite(lat)&&Number.isFinite(lon)&&Math.abs(lat)<=90&&Math.abs(lon)<=180?[lat,lon]:null}
-  let routeNodes=all.map(n=>Array.from(n.getElementsByTagNameNS('*','trkpt'))).concat(rte.map(n=>Array.from(n.getElementsByTagNameNS('*','rtept'))));
-  let coords=routeNodes.map(nodes=>nodes.map(position).filter(Boolean)).filter(v=>v.length>1),points=Array.from(xml.getElementsByTagNameNS('*','wpt')).map(n=>{let c=position(n);let name=n.getElementsByTagNameNS('*','name')[0]?.textContent?.trim()||'Punto';return c?{lat:c[0],lon:c[1],nombre:name.slice(0,120),descripcion:(n.getElementsByTagNameNS('*','desc')[0]?.textContent||'').trim().slice(0,500),icono:waypointIconName({icono:(n.getElementsByTagNameNS('*','sym')[0]?.textContent||'').trim()})}:null}).filter(Boolean);
-  if(!coords.length&&!points.length)throw Error('El archivo no contiene rutas ni puntos válidos.');
-  let count=coords.reduce((n,v)=>n+v.length,0),step=Math.max(1,Math.ceil(count/4000));let routes=coords.map((c,i)=>({nombre:f.name+' · '+(i+1),coords:c.filter((x,k)=>k%step===0||k===c.length-1)}));
-  let updated={...selectedMapTrip.data,rutas:[...existingRoutes,...routes],waypoints:[...existingPoints,...points].slice(0,3000)};
-  if(new TextEncoder().encode(JSON.stringify(updated)).length>450000)throw Error('Este viaje ha alcanzado el límite de información. Usa rutas más pequeñas.');
-  await saveTravel(selectedMapTrip,updated);
-  selectedMapTrip=getSelected();drawMap();$('mapInfo').textContent+=' Archivo añadido.';
+  const ext=f.name.toLowerCase().split('.').pop();let points=[],routes=[];
+  if(ext==='kmz')points=await kmzPoints(f);
+  else if(ext==='kml')points=parsePointKml(await f.text());
+  else if(ext==='gpx'){
+   const xml=new DOMParser().parseFromString(await f.text(),'application/xml');if(xml.querySelector('parsererror')||xml.documentElement.localName!=='gpx')throw Error('El archivo GPX no es válido.');
+   const all=Array.from(xml.getElementsByTagNameNS('*','trkseg')),rte=Array.from(xml.getElementsByTagNameNS('*','rte'));
+   function position(n){let lat=Number(n.getAttribute('lat')),lon=Number(n.getAttribute('lon'));return n.hasAttribute('lat')&&n.hasAttribute('lon')&&Number.isFinite(lat)&&Number.isFinite(lon)&&Math.abs(lat)<=90&&Math.abs(lon)<=180?[lat,lon]:null}
+   let routeNodes=all.map(n=>Array.from(n.getElementsByTagNameNS('*','trkpt'))).concat(rte.map(n=>Array.from(n.getElementsByTagNameNS('*','rtept'))));
+   let coords=routeNodes.map(nodes=>nodes.map(position).filter(Boolean)).filter(v=>v.length>1);
+   points=Array.from(xml.getElementsByTagNameNS('*','wpt')).map(n=>{let c=position(n),name=n.getElementsByTagNameNS('*','name')[0]?.textContent?.trim()||'Punto';return c?{lat:c[0],lon:c[1],nombre:name.slice(0,120),descripcion:(n.getElementsByTagNameNS('*','desc')[0]?.textContent||'').trim().slice(0,500),icono:waypointIconName({icono:(n.getElementsByTagNameNS('*','sym')[0]?.textContent||'').trim()})}:null}).filter(Boolean);
+   let count=coords.reduce((n,v)=>n+v.length,0),step=Math.max(1,Math.ceil(count/4000));routes=coords.map((c,i)=>({nombre:f.name+' · '+(i+1),coords:c.filter((x,k)=>k%step===0||k===c.length-1)}));
+  }else throw Error('Selecciona un archivo GPX, KML o KMZ.');
+  if(!routes.length&&!points.length)throw Error(ext==='gpx'?'El archivo no contiene rutas ni puntos válidos.':'El archivo no contiene puntos de interés válidos.');
+  if((trip.data.waypoints||[]).length+points.length>3000)throw Error('El viaje admite hasta 3000 puntos; el archivo no se ha importado.');
+  if(getSelected()?.id!==trip.id||selectedMapTrip?.id!==trip.id)throw Error('Has cambiado de viaje. Vuelve a seleccionar el archivo.');
+  const updated={...trip.data,rutas:[...(trip.data.rutas||[]),...routes],waypoints:[...(trip.data.waypoints||[]),...points]};
+  if(new TextEncoder().encode(JSON.stringify(updated)).length>450000)throw Error('Este viaje ha alcanzado el límite de información. Usa archivos más pequeños.');
+  await saveTravel(trip,updated);if(chosenId===trip.id){selectedMapTrip=getSelected();drawMap();$('mapInfo').textContent+=' Importados: '+points.length+' puntos y '+routes.length+' tramos.'}
  }catch(x){$('mapInfo').textContent=x.message}finally{e.target.value=''}
 };
 $('backup').onclick=()=>{try{if(!account)throw Error('Inicia sesión primero.');downloadJson(makeTravelBackup(rows,userId()),'AU-Ido-viajes-'+new Date().toISOString().slice(0,10)+'.json');msg('Copia descargada de tus viajes propios, con rutas y puntos. Los permisos no se incluyen.')}catch(e){msg(e.message)}};
