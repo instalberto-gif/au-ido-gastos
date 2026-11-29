@@ -66,7 +66,7 @@ $('importBtn').onclick=()=>$('file').click();$('file').onchange=async e=>{try{co
 
 
 
-let selectedMapTrip=null,travelMap=null,mapLayer=null,mapTripId='',hiddenRoutes=new Set();
+let selectedMapTrip=null,travelMap=null,mapLayer=null,mapTripId='',hiddenRoutes=new Set(),selectedPointIndex=null;
 function resizeExpandedMap(){requestAnimationFrame(()=>{if(travelMap)travelMap.invalidateSize()})}
 function setExpandedMap(expanded){const panel=$('mapPanel'),button=$('mapFullscreen');panel.classList.toggle('map-expanded',expanded);document.body.classList.toggle('map-expanded-mode',expanded);button.setAttribute('aria-pressed',String(expanded));button.textContent=expanded?'✕ Salir de pantalla completa':'⛶ Pantalla completa';resizeExpandedMap()}
 function closeMapView(){const panel=$('mapPanel');if(!panel?.classList.contains('map-expanded'))return;setExpandedMap(false);if(document.fullscreenElement===panel&&document.exitFullscreen)document.exitFullscreen().catch(()=>{})}
@@ -93,7 +93,7 @@ function routeMetrics(coords){
  const mins=Math.round(km/80*60),hours=Math.floor(mins/60),minutes=mins%60;
  return '≈ '+km.toLocaleString('es-ES',{minimumFractionDigits:1,maximumFractionDigits:1})+' km · '+(hours?hours+' h ':'')+minutes+' min';
 }
-function openMap(){selectedMapTrip=getSelected();if(!selectedMapTrip)return;if(mapTripId!==selectedMapTrip.id){mapTripId=selectedMapTrip.id;hiddenRoutes.clear();cancelDraft();}let linked=null;try{linked=myMapsLinks(selectedMapTrip.data.myMapsUrl)}catch{}const google=selectedMapTrip.data.mapProvider==='mymaps'&&linked;$('mymaps-wrap').hidden=!google;$('gpx-wrap').hidden=!!google;$('pointSection').hidden=!!google;$('exportMapGpx').hidden=!!google;$('routeSection').hidden=!!google;$('mapControls').hidden=!!google||!owns(selectedMapTrip);if(google){cancelDraft();if($('mymaps-frame').getAttribute('src')!==linked.embed)$('mymaps-frame').src=linked.embed;$('mymaps-external').href=linked.viewer;$('mapInfo').textContent='Google My Maps · '+selectedMapTrip.data.nombre;return}$('mymaps-frame').removeAttribute('src');if(!window.L){$('mapInfo').textContent='No se ha podido cargar el mapa. Comprueba la conexión a internet.';return}if(!travelMap){travelMap=L.map('travelMap').setView([40,-3],5);travelMap.on('click',onMapCreateClick);L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap contributors'}).addTo(travelMap);mapLayer=L.featureGroup().addTo(travelMap)}drawMap();setTimeout(()=>travelMap.invalidateSize(),100)}
+function openMap(){selectedMapTrip=getSelected();if(!selectedMapTrip)return;if(mapTripId!==selectedMapTrip.id){mapTripId=selectedMapTrip.id;hiddenRoutes.clear();selectedPointIndex=null;cancelDraft();}let linked=null;try{linked=myMapsLinks(selectedMapTrip.data.myMapsUrl)}catch{}const google=selectedMapTrip.data.mapProvider==='mymaps'&&linked;$('mymaps-wrap').hidden=!google;$('gpx-wrap').hidden=!!google;$('pointSection').hidden=!!google;$('exportMapGpx').hidden=!!google;$('routeSection').hidden=!!google;$('mapControls').hidden=!!google||!owns(selectedMapTrip);if(google){cancelDraft();if($('mymaps-frame').getAttribute('src')!==linked.embed)$('mymaps-frame').src=linked.embed;$('mymaps-external').href=linked.viewer;$('mapInfo').textContent='Google My Maps · '+selectedMapTrip.data.nombre;return}$('mymaps-frame').removeAttribute('src');if(!window.L){$('mapInfo').textContent='No se ha podido cargar el mapa. Comprueba la conexión a internet.';return}if(!travelMap){travelMap=L.map('travelMap').setView([40,-3],5);travelMap.on('click',onMapCreateClick);L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap contributors'}).addTo(travelMap);mapLayer=L.featureGroup().addTo(travelMap)}drawMap();setTimeout(()=>travelMap.invalidateSize(),100)}
 function drawMap(fit=true){
  if(!travelMap||!selectedMapTrip)return;
  mapLayer.clearLayers();const routes=selectedMapTrip.data.rutas||[],points=selectedMapTrip.data.waypoints||[];
@@ -104,7 +104,11 @@ function drawMap(fit=true){
  }
  $('mapInfo').textContent=routes.length+' tramos · '+points.length+' puntos.';
  $('routeList').innerHTML=routes.length?routes.map((route,i)=>'<div class="route-row"><label><input type="checkbox" data-route-visible="'+i+'" '+(hiddenRoutes.has(i)?'':'checked')+'><span class="route-swatch" style="background:'+routeColor(i)+'"></span><span>'+esc(route.nombre||'Tramo '+(i+1))+'<small class="route-metrics">'+routeMetrics(route.coords)+'</small></span></label>'+(owns(selectedMapTrip)?'<button type="button" class="light route-delete" data-route-delete="'+i+'" aria-label="Eliminar '+esc(route.nombre||'tramo '+(i+1))+'">Eliminar</button>':'')+'</div>').join(''):'<p class="route-empty">Todavía no hay tramos GPX añadidos.</p>';
- $('pointList').innerHTML=points.length?points.map((p,i)=>'<span class="point-entry"><button type="button" class="light" data-point="'+i+'">'+esc(p.nombre)+'</button>'+(owns(selectedMapTrip)?'<button type="button" class="light" data-point-edit="'+i+'">Editar</button><button type="button" class="light" data-point-move="'+i+'">Mover</button><button type="button" class="light" data-point-delete="'+i+'">Eliminar</button>':'')+'</span>').join(''):'<p class="small">Todavía no hay puntos guardados.</p>';
+
+ $('pointList').innerHTML=points.length?'<ol class="waypoint-list">'+points.map((p,i)=>{
+  const selected=i===selectedPointIndex,canEdit=owns(selectedMapTrip),name=esc(p.nombre||'Punto '+(i+1));
+  return '<li class="waypoint-row"><button type="button" class="waypoint-select" data-point="'+i+'" aria-pressed="'+selected+'">'+waypointIcons[waypointIconName(p)]+' '+name+'</button>'+(selected&&canEdit?'<div class="waypoint-actions"><button type="button" class="light" data-point-up="'+i+'" '+(i===0?'disabled':'')+' aria-label="Subir '+name+'">↑ Subir</button><button type="button" class="light" data-point-down="'+i+'" '+(i===points.length-1?'disabled':'')+' aria-label="Bajar '+name+'">↓ Bajar</button><button type="button" class="light" data-point-edit="'+i+'">Editar</button><button type="button" class="light" data-point-move="'+i+'">Mover en mapa</button><button type="button" class="light" data-point-delete="'+i+'">Eliminar</button></div>':'')+'</li>';
+ }).join('')+'</ol>':'<p class="small">Todavía no hay puntos guardados.</p>';
  drawDraft();
  if(fit){if(mapLayer.getLayers().length)travelMap.fitBounds(mapLayer.getBounds(),{padding:[22,22],maxZoom:14});else travelMap.setView([40,-3],5)}
 }
@@ -119,7 +123,15 @@ document.addEventListener('click',async e=>{
  try{await saveTravel(trip,{...trip.data,rutas:routes.filter((_,n)=>n!==i)});hiddenRoutes.clear();if(chosenId===trip.id){selectedMapTrip=getSelected();drawMap(false);$('mapInfo').textContent+=' Tramo eliminado.'}}
  catch(error){$('mapInfo').textContent=error.message;button.disabled=false}
 });
-document.addEventListener('click',e=>{const b=e.target.closest('[data-point]');if(!b||!travelMap)return;const p=selectedMapTrip.data.waypoints[Number(b.dataset.point)];if(p)travelMap.setView([p.lat,p.lon],14)});
+document.addEventListener('click',e=>{const b=e.target.closest('[data-point]');if(!b||!travelMap||!selectedMapTrip)return;const i=Number(b.dataset.point),p=selectedMapTrip.data.waypoints?.[i];if(!p)return;selectedPointIndex=selectedPointIndex===i?null:i;drawMap(false);if(selectedPointIndex!==null)travelMap.setView([p.lat,p.lon],14)});
+document.addEventListener('click',async e=>{
+ const button=e.target.closest('[data-point-up],[data-point-down]');if(!button)return;
+ const trip=getSelected(),up=button.dataset.pointUp!==undefined,i=Number(up?button.dataset.pointUp:button.dataset.pointDown),points=trip?.data.waypoints,k=up?i-1:i+1;
+ if(!owns(trip)||trip.id!==selectedMapTrip?.id||!Array.isArray(points)||!Number.isInteger(i)||i<0||i>=points.length||k<0||k>=points.length||selectedPointIndex!==i)return;
+ const ordered=points.slice();[ordered[i],ordered[k]]=[ordered[k],ordered[i]];button.disabled=true;
+ try{await saveTravel(trip,{...trip.data,waypoints:ordered});if(chosenId===trip.id){selectedPointIndex=k;selectedMapTrip=getSelected();drawMap(false);$('mapInfo').textContent+=' Orden actualizado.'}}
+ catch(error){$('mapInfo').textContent=error.message;button.disabled=false}
+});
 
 
 let mapCreateMode='',draftPoints=[],draftLabels=[],calculatedRoute=null,requestSerial=0,movingPointIndex=-1,waypointDraft=null;
@@ -205,7 +217,7 @@ document.addEventListener('click',async e=>{
  if(!Number.isInteger(index)||index<0||index>=points.length)return;
  if(editing){openWaypointEditor(null,index);return}
  if(!confirm('¿Eliminar el punto «'+points[index].nombre+'» de este viaje?'))return;
- button.disabled=true;try{await saveTravel(trip,{...trip.data,waypoints:points.filter((_,i)=>i!==index)});if(chosenId===trip.id){selectedMapTrip=getSelected();drawMap(false);$('mapInfo').textContent+=' Punto actualizado.'}}catch(x){$('mapInfo').textContent=x.message;button.disabled=false}
+ button.disabled=true;try{await saveTravel(trip,{...trip.data,waypoints:points.filter((_,i)=>i!==index)});if(chosenId===trip.id){selectedPointIndex=null;selectedMapTrip=getSelected();drawMap(false);$('mapInfo').textContent+=' Punto actualizado.'}}catch(x){$('mapInfo').textContent=x.message;button.disabled=false}
 });
 $('exportMapGpx').onclick=()=>{
  const trip=getSelected();if(!trip)return;const routes=trip.data.rutas||[],points=trip.data.waypoints||[];if(!routes.length&&!points.length){$('mapInfo').textContent='No hay rutas ni puntos que descargar.';return}
