@@ -1,0 +1,10 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {diaryLinks,diaryMarkdown} from '../viajes/diario.mjs';
+import {makeTravelBackup,validateTravelBackup,travelRestoreRows,validateTravelData} from '../lib/travel-backup.mjs';
+const a='11111111-1111-4111-8111-111111111111',b='22222222-2222-4222-8222-222222222222';
+const item={id:a,fecha:'2026-12-15',titulo:'Hervás',lugar:'Hervás',experiencias:'Paseo por el barrio judío.',momentos:'Vistas al atardecer.',ideas:'Reel sobre la ruta.',enlaces:['https://example.com/foto'],creado:'2026-12-15T10:00:00.000Z',actualizado:'2026-12-15T10:00:00.000Z'};
+test('Admite enlaces web seguros y evita credenciales y protocolos peligrosos',()=>{assert.deepEqual(diaryLinks('https://example.com/foto\nhttps://example.com/video'),['https://example.com/foto','https://example.com/video']);assert.throws(()=>diaryLinks('javascript:alert(1)'));assert.throws(()=>diaryLinks('https://usuario:clave@example.com/'));assert.throws(()=>diaryLinks(Array(21).fill('https://example.com').join('\n')))});
+test('Exporta días ordenados y usa solo la información anotada',()=>{let out=diaryMarkdown('Viaje', [item,{...item,fecha:'2026-12-14',titulo:'Primero',experiencias:'Llegada'}]);assert.ok(out.indexOf('2026-12-14')<out.indexOf('2026-12-15'));assert.match(out,/Paseo por el barrio judío/);assert.match(out,/https:\/\/example.com\/foto/)});
+test('La copia conserva diario y se limita a viajes del propietario',()=>{const rows=[{id:a,owner_id:'yo',data:{nombre:'Viaje',diario:[item]}},{id:b,owner_id:'otro',data:{nombre:'Otro',diario:[item]}}],copy=makeTravelBackup(rows,'yo');assert.equal(copy.records.length,1);validateTravelBackup(copy);const restored=travelRestoreRows(copy,[],'yo',()=>b);assert.equal(restored[0].data.diario[0].momentos,item.momentos)});
+test('Una copia con fecha o enlace no válido se rechaza',()=>{assert.throws(()=>validateTravelData({nombre:'Viaje',diario:[{...item,fecha:'2026-02-31'}]}));assert.throws(()=>validateTravelData({nombre:'Viaje',diario:[{...item,enlaces:['file:///private']}]}))});
