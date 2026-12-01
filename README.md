@@ -135,3 +135,11 @@ Editar viaje permite elegir Mapa GPX o Google My Maps y pegar el enlace de edici
 La pestaña Mapa carga el iframe de My Maps solo al abrirse. Ofrece un enlace externo para los bloqueos de Google. Se conservan las rutas GPX y se puede volver a mostrarlas desde Editar viaje. Cambiar el viaje no modifica las capas ni los puntos originales de My Maps. Los permisos de Google son independientes: Google exige publicar el mapa para insertarlo públicamente. No se han comprobado los permisos de los mapas particulares desde esta herramienta.
 
 Un enlace a Viajes con los parámetros mymaps=IDENTIFICADOR y suggested=AAAA-NN prepara el formulario si hay exactamente un viaje propio cuyo nombre empiece por ese código. No guarda cambios automáticamente. Si hay varias coincidencias o ninguna, muestra la búsqueda y el enlace que debe pegarse. Los parámetros se limpian de la URL después de preparar el formulario.
+
+## Restaurantes por viaje
+
+La pestaña Restaurantes permite añadir una ficha y registrar visitas, platos, valoraciones, precios, fotos y un vínculo opcional a un gasto existente. La cuenta total no se añade automáticamente a Gastos. Para crear un gasto se abre Gastos y después se actualiza la lista del formulario.
+
+La lista general agrupa los restaurantes por identificador entre los viajes que el usuario puede consultar. La ficha muestra los datos de identificación más recientes disponibles entre esos viajes; cada visita y sus platos pertenecen al viaje donde se guardan y siguen sus permisos. Al reutilizar un restaurante se crea una visita asociada en el viaje actual. La lista general solo contiene restaurantes con al menos una visita o ficha pendiente en un viaje accesible.
+
+Los datos y las fotos reducidas se guardan en el JSON del viaje, con el límite de tamaño existente; forman parte de sus copias. Recuperar una copia no recupera los permisos ni vuelve a enlazar automáticamente las cuentas de gastos creadas con otro identificador. No se requieren cambios en el esquema de Supabase.
