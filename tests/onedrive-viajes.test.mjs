@@ -1,0 +1,6 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {oneDriveFolderUrl,makeTravelBackup,travelRestoreRows,validateTravelData} from '../lib/travel-backup.mjs';
+test('Acepta enlaces de carpeta de Microsoft y conserva sus parámetros',()=>{for(const s of ['https://1drv.ms/f/s!abc?e=123','https://onedrive.live.com/?id=123','https://ejemplo.sharepoint.com/:f:/g/personal/a?e=abc'])assert.equal(oneDriveFolderUrl(s),s);assert.equal(oneDriveFolderUrl(''),'')});
+test('Rechaza enlaces inseguros, credenciales y dominios que suplantan a Microsoft',()=>{for(const s of ['javascript:alert(1)','http://1drv.ms/a','https://1drv.ms.evil.test/a','https://user:pass@1drv.ms/a'])assert.throws(()=>oneDriveFolderUrl(s));assert.throws(()=>validateTravelData({nombre:'Viaje',oneDriveFolderUrl:'https://otro.example/'}))});
+test('La carpeta permanece en la copia y al recuperar el viaje',()=>{const id='11111111-1111-4111-8111-111111111111',url='https://1drv.ms/f/s!x?e=123',copy=makeTravelBackup([{id,owner_id:'yo',data:{nombre:'Viaje',oneDriveFolderUrl:url}}],'yo');assert.equal(copy.records[0].data.oneDriveFolderUrl,url);const [row]=travelRestoreRows(copy,[],'yo',()=>id);assert.equal(row.data.oneDriveFolderUrl,url)});
