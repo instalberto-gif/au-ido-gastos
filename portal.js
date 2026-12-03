@@ -6,7 +6,7 @@ const $=id=>document.getElementById(id),form=$('access-form'),message=$('access-
 const destination=new URLSearchParams(location.search).get('app'),destinations={gastos:'./gastos/',vacaciones:'./vacaciones/',viajes:'./viajes/'};
 const linkedId=new URLSearchParams(location.search).get('viaje');
 const next=Object.hasOwn(destinations,destination)?destinations[destination]+(validTravelId(linkedId)?'?viaje='+encodeURIComponent(linkedId):''):null;
-let user=null,busy=false;
+let user=null,busy=false,signupMode=false;
 if(next){$('access-continue').href=next;$('access-continue').textContent='Continuar a '+destination[0].toUpperCase()+destination.slice(1)}
 function render(ready=false){const recovery=auth.recoveryPending();form.hidden=ready||recovery;$('access-reset').hidden=!recovery;$('access-session').hidden=!auth.loggedIn()||recovery;$('backup-panel').hidden=!ready||recovery;
  $('access-status').textContent=recovery?'Elige tu nueva contraseña.':ready?'Sesión iniciada · '+user.email:auth.loggedIn()?'Sesión iniciada · Acceso pendiente':'Entra o crea tu cuenta con el correo autorizado.';
@@ -17,7 +17,8 @@ async function check(){if(!auth.shared){render();form.hidden=true;$('access-stat
  try{user=await auth.checkAccess();render(true);return true}catch(e){render();message.textContent=auth.friendlyError(e);return false}}
 async function task(fn){if(busy)return;busy=true;document.querySelectorAll('#acceso button').forEach(b=>b.disabled=true);try{await fn()}catch(e){message.textContent=auth.friendlyError(e);menu.open=true}finally{busy=false;document.querySelectorAll('#acceso button').forEach(b=>b.disabled=false)}}
 async function submit(signup){if(signup?!$('access-email').reportValidity():!form.reportValidity())return;await task(async()=>{const email=$('access-email').value.trim().toLowerCase();message.textContent=signup?'Solicitando enlace…':'Comprobando acceso…';if(signup){await auth.signup(email);message.textContent='Si el registro se puede completar, recibirás un enlace por correo para elegir tu contraseña. Revisa también spam.';return}await auth.login(email,$('access-password').value);message.textContent='';if(await check()){form.reset();message.textContent='Acceso correcto. Elige una aplicación.';if(next)location.assign(next)}})}
-form.onsubmit=e=>{e.preventDefault();submit(false)};$('access-signup').onclick=()=>submit(true);
+function setSignupMode(enabled){signupMode=enabled;$('access-password-field').hidden=enabled;$('access-password').required=!enabled;$('access-signup-help').hidden=!enabled;$('access-signup').hidden=enabled;$('access-signin').hidden=!enabled;$('access-forgot').hidden=enabled;$('access-submit').textContent=enabled?'Enviar enlace':'Entrar';message.textContent='';$('access-email').focus()}
+form.onsubmit=e=>{e.preventDefault();return submit(signupMode)};$('access-signup').onclick=()=>setSignupMode(true);$('access-signin').onclick=()=>setSignupMode(false);
 $('access-forgot').onclick=()=>{const email=$('access-email');if(!email.reportValidity())return;task(async()=>{await auth.recoverPassword(email.value);message.textContent='Si existe una cuenta con ese correo, recibirás un enlace para elegir una nueva contraseña. Revisa también spam.'})};
 $('access-reset').onsubmit=e=>{e.preventDefault();task(async()=>{const password=$('reset-password').value;if(password!==$('reset-confirm').value)throw Error('Las contraseñas no coinciden.');await auth.updatePassword(password);$('access-reset').reset();user=null;render();message.textContent='Contraseña actualizada. Entra con tu nueva contraseña.'})};
 $('reset-cancel').onclick=()=>task(async()=>{await auth.logout();user=null;render();message.textContent='Recuperación cancelada. Puedes solicitar otro enlace.'});
