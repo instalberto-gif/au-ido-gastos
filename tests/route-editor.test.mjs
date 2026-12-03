@@ -28,13 +28,13 @@ test('El waypoint se guarda de inmediato sin modificar el tramo',async()=>{
 
 test('Las flechas y quitar modifican solo paradas intermedias',()=>{
  const begin=source.indexOf("$('routeEditStops').addEventListener('click'"),end=source.indexOf("\n$('routeEditSuggestions').addEventListener",begin),code=source.slice(begin,end),c={handler:null,edit:{mode:'edit',stops:[{label:'Origen'},{label:'A'},{label:'B'},{label:'Destino'}],target:null}};
- const init=new Function('c',`let routeEdit=c.edit,routeEditBusy=false;const $=()=>({addEventListener:(name,fn)=>c.handler=fn}),renderRouteStops=()=>{},editRouteStatus=()=>{},routeStopChanged=()=>{};${code}`);init(c);
+ const init=new Function('c',`let routeEdit=c.edit,routeEditBusy=false,mapCreateMode='';const $=()=>({addEventListener:(name,fn)=>c.handler=fn}),renderRouteStops=()=>{},drawMap=()=>{},editRouteStatus=()=>{},routeStopChanged=()=>{};${code}`);init(c);
  const click=dataset=>c.handler({target:{closest:()=>({dataset})}});click({stopDown:'1'});assert.deepEqual(c.edit.stops.map(x=>x.label),['Origen','B','A','Destino']);click({stopRemove:'1'});assert.deepEqual(c.edit.stops.map(x=>x.label),['Origen','A','Destino']);click({stopRemove:'0'});assert.equal(c.edit.stops.length,3);
 });
 
 test('Añadir un punto y cambiar origen o destino conserva el orden de los demás',()=>{
  const begin=source.indexOf('function insertRouteStop'),end=source.indexOf('\nfunction resizeExpandedMap',begin),code=source.slice(begin,end),pts=[{lat:39,lon:-.7,nombre:'Nueva parada'},{lat:38,lon:-1,nombre:'Nuevo origen'},{lat:40,lon:-.4,nombre:'Nuevo destino'}],c={edit:{mode:'edit',stops:[{label:'Origen'},{label:'A'},{label:'Destino'}],target:null},points:pts};
- const run=new Function('c',`let routeEdit=c.edit,routeEditBusy=false;const getSelected=()=>({data:{waypoints:c.points}}),routeStopFromPoint=(p,i)=>({lat:p.lat,lon:p.lon,label:p.nombre,pointIndex:i}),routeStopChanged=()=>{},editRouteStatus=()=>{};${code};return insertRouteStop`)(c);
+ const run=new Function('c',`let routeEdit=c.edit,routeEditBusy=false,mapCreateMode='';const getSelected=()=>({data:{waypoints:c.points}}),routeStopFromPoint=(p,i)=>({lat:p.lat,lon:p.lon,label:p.nombre,pointIndex:i}),routeStopChanged=()=>{},editRouteStatus=()=>{};${code};return insertRouteStop`)(c);
  run(0);assert.deepEqual(c.edit.stops.map(x=>x.label),['Origen','A','Nueva parada','Destino']);c.edit.target=0;run(1);c.edit.target=c.edit.stops.length-1;run(2);assert.deepEqual(c.edit.stops.map(x=>x.label),['Nuevo origen','A','Nueva parada','Nuevo destino']);
 });
 
@@ -42,3 +42,5 @@ test('El orden de puntos se conserva en las copias y se rechazan datos inválido
  const id='11111111-1111-4111-8111-111111111111',route={nombre:'Tramo',coords:[[39,-1],[40,-2]],routeStops:[{lat:39,lon:-1,label:'Origen',pointId:null},{lat:39.5,lon:-1.5,label:'Parada',pointId:id},{lat:40,lon:-2,label:'Destino',pointId:null}]},data={nombre:'Viaje',rutas:[route]};
  validateTravelData(data);const backup=makeTravelBackup([{id,owner_id:'yo',data}],'yo'),restored=travelRestoreRows(backup,[],'yo',()=>id);assert.deepEqual(restored[0].data.rutas[0].routeStops.map(p=>p.label),['Origen','Parada','Destino']);assert.throws(()=>validateTravelData({nombre:'Viaje',rutas:[{...route,routeStops:[{lat:100,lon:0,label:'Error'}]}]}));
 });
+
+test('Cambiar una parada permite sustituirla por un waypoint conservando el resto',()=>{const begin=source.indexOf('function insertRouteStop'),end=source.indexOf('\nfunction resizeExpandedMap',begin),code=source.slice(begin,end),c={edit:{mode:'edit',stops:[{label:'Origen'},{label:'Antigua'},{label:'Destino'}],target:1},points:[{lat:39,lon:-1,nombre:'Nueva'}]};const run=new Function('c',`let routeEdit=c.edit,routeEditBusy=false,mapCreateMode='route-edit-pick-existing';const getSelected=()=>({data:{waypoints:c.points}}),routeStopFromPoint=(p,i)=>({lat:p.lat,lon:p.lon,label:p.nombre,pointIndex:i}),routeStopChanged=()=>{},editRouteStatus=()=>{};${code};return insertRouteStop`)(c);run(0);assert.deepEqual(c.edit.stops.map(x=>x.label),['Origen','Nueva','Destino']);assert.equal(c.edit.target,null)});
