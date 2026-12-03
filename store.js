@@ -29,7 +29,7 @@ async function refresh(){const s=getSession();if(!s)throw Error('Inicia sesión 
 export async function sessionReady(){if(!refreshing){refreshing=(async()=>{if(globalThis.navigator?.locks)return navigator.locks.request('au-ido-session-refresh',refresh);return refresh()})().finally(()=>{refreshing=null})}return refreshing}
 export async function api(path,options={},auth=true){const s=auth?await sessionReady():null;try{return await request(path,options,s?.access_token)}catch(e){if(auth&&e.status===401){if(getSession()?.access_token===s?.access_token){localStorage.removeItem(KEY);clearRecovery()}throw Error('Tu sesión ha caducado. Vuelve a entrar desde la portada.')}if(e.status===403)throw Error('Tu cuenta no tiene permiso para realizar esta operación.');throw e}}
 export async function login(email,password){const s=await api('/auth/v1/token?grant_type=password',{method:'POST',body:JSON.stringify({email:email.trim().toLowerCase(),password})},false);clearRecovery();keep(s)}
-export async function signup(email,password){if(password.length<10)throw Error('Elige una contraseña de al menos 10 caracteres.');const d=await api('/auth/v1/signup',{method:'POST',body:JSON.stringify({email:email.trim().toLowerCase(),password})},false);if(d.access_token){keep(d);return true}return false}
+export async function signup(email){const redirect=new URL('./',import.meta.url);redirect.searchParams.set('alta','1');await api('/auth/v1/otp?redirect_to='+encodeURIComponent(redirect.href),{method:'POST',body:JSON.stringify({email:email.trim().toLowerCase(),create_user:true})},false)}
 export async function logout(){const s=getSession();localStorage.removeItem(KEY);clearRecovery();if(s)try{await request('/auth/v1/logout?scope=local',{method:'POST'},s.access_token)}catch{/* El cierre local siempre se completa. */}}
 export async function currentUser(){return api('/auth/v1/user')}
 export async function checkAccess(){const user=await currentUser();const members=await api('/rest/v1/au_ido_members?select=email&limit=1');if(!members?.length)throw Error('Tu correo aún no está autorizado en AU Ido. Contacta con el administrador.');return user}
@@ -37,12 +37,12 @@ export async function recoverPassword(email){const redirect=new URL('./',import.
 export async function updatePassword(password){if(!recoveryPending())throw Error('Abre un enlace de recuperación válido desde tu correo.');if(password.length<10)throw Error('Elige una contraseña de al menos 10 caracteres.');await api('/auth/v1/user',{method:'PUT',body:JSON.stringify({password})});await logout()}
 export async function consumeAuthCallback(){const params=new URLSearchParams(location.hash.slice(1));if(!params.has('access_token')&&!params.has('error')&&!params.has('error_description'))return null;
  // Eliminar credenciales del historial antes de realizar peticiones o cargar otras páginas.
- history.replaceState(null,'',location.pathname+location.search+'#acceso');
+ const query=new URLSearchParams(location.search),registration=query.get('alta')==='1';query.delete('alta');const remaining=query.toString();history.replaceState(null,'',location.pathname+(remaining?'?'+remaining:'')+'#acceso');
  if(params.has('error')||params.has('error_description'))throw Error('El enlace ha caducado o no es válido. Solicita uno nuevo desde «He olvidado mi contraseña».');
  const access_token=params.get('access_token'),refresh_token=params.get('refresh_token'),expires_in=Number(params.get('expires_in')||3600);
  if(!access_token||!refresh_token||!Number.isFinite(expires_in)||expires_in<=0)throw Error('El enlace de acceso está incompleto. Solicita uno nuevo.');
  await request('/auth/v1/user',{},access_token);
- keep({access_token,refresh_token,expires_in});const type=params.get('type');if(type==='recovery'||type==='invite')sessionStorage.setItem(RECOVERY,String(Date.now()));else clearRecovery();return type;
+ keep({access_token,refresh_token,expires_in});const type=params.get('type'),newRegistration=registration&&(type==='signup'||type==='magiclink');if(type==='recovery'||type==='invite'||newRegistration)sessionStorage.setItem(RECOVERY,String(Date.now()));else clearRecovery();return newRegistration?'setup':type;
 }
 function identity(s){try{return JSON.parse(atob(s.access_token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).sub||s.access_token}catch{return s?.access_token||null}}
 export function watchSession(callback){window.addEventListener('storage',e=>{if(e.key===null){callback();return}if(e.key!==KEY)return;try{const old=e.oldValue?JSON.parse(e.oldValue):null,current=getSession();if(identity(old)!==identity(current))callback()}catch{callback()}})}
