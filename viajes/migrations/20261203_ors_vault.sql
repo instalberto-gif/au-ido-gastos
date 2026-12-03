@@ -6,6 +6,7 @@ create table if not exists au_ido_private.ors_credentials (
  owner_id uuid primary key references auth.users(id) on delete cascade,
  secret_id uuid unique not null references vault.secrets(id)
 );
+alter table au_ido_private.ors_credentials enable row level security;
 revoke all on au_ido_private.ors_credentials from public, anon, authenticated;
 create or replace function public.au_ido_ors_guardar(clave text) returns void
 language plpgsql security definer set search_path = pg_catalog, public, vault, au_ido_private as $$
