@@ -2,7 +2,7 @@
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const $=id=>document.getElementById(id);
 export function mountPlaces({api,account,rows,getTrip,owns,saveTravel,kmzPoints,parsePointKml,onTripChanged}){
- let places=[],pending=[],editing=null;
+ let places=[],pending=[],editing=null,tripSelection=[];
  const error=e=>$('places-status').textContent=typeof e==='string'?e:e.message;
  const key=p=>String(p.nombre||'').trim().toLocaleLowerCase('es')+'|'+Number(p.lat).toFixed(5)+'|'+Number(p.lon).toFixed(5);
  async function reload(){
@@ -16,7 +16,7 @@ export function mountPlaces({api,account,rows,getTrip,owns,saveTravel,kmzPoints,
   $('places-filter-category').value=categories.includes(category)?category:'';
   const list=places.filter(p=>(!q||[p.nombre,p.categoria,p.descripcion].join(' ').toLocaleLowerCase('es').includes(q))&&(!category||p.categoria===category)&&(!visited||(visited==='si')===p.visitado));
   $('places-count').textContent=list.length+' de '+places.length+' lugares';
-  $('places-list').innerHTML=list.length?list.map(p=>'<article class="panel"><h3>'+esc(p.nombre)+'</h3><p>'+esc(p.categoria||'Otro')+' · '+(p.visitado?'Visitado'+(p.fecha_visita?' · '+esc(p.fecha_visita):''):'Pendiente')+'</p><p>'+esc(p.descripcion||'')+'</p><p>Viajes relacionados: '+esc(rows().filter(t=>(t.data.waypoints||[]).some(w=>w.placeId===p.id)).map(t=>t.data.nombre).join(', ')||'Ninguno')+'</p><p><a target="_blank" rel="noopener noreferrer" href="https://www.openstreetmap.org/?mlat='+encodeURIComponent(p.lat)+'&amp;mlon='+encodeURIComponent(p.lon)+'#map=15/'+encodeURIComponent(p.lat)+'/'+encodeURIComponent(p.lon)+'">Ver en el mapa ↗</a></p><div class="toolbar"><button type="button" class="light" data-place-edit="'+p.id+'">Editar</button><button type="button" class="light" data-place-add="'+p.id+'">Añadir a un viaje</button><button type="button" class="light" data-place-delete="'+p.id+'">Eliminar</button></div></article>').join(''):'<p>No hay lugares que mostrar.</p>';
+  $('places-list').innerHTML=list.length?list.map(p=>'<article class="panel"><label><input type="checkbox" data-place-select="'+p.id+'"> Seleccionar</label><h3>'+esc(p.nombre)+'</h3><p>'+esc(p.categoria||'Otro')+' · '+(p.visitado?'Visitado'+(p.fecha_visita?' · '+esc(p.fecha_visita):''):'Pendiente')+'</p><p>'+esc(p.descripcion||'')+'</p><p>Viajes relacionados: '+esc(rows().filter(t=>(t.data.waypoints||[]).some(w=>w.placeId===p.id)).map(t=>t.data.nombre).join(', ')||'Ninguno')+'</p><p><a target="_blank" rel="noopener noreferrer" href="https://www.openstreetmap.org/?mlat='+encodeURIComponent(p.lat)+'&amp;mlon='+encodeURIComponent(p.lon)+'#map=15/'+encodeURIComponent(p.lat)+'/'+encodeURIComponent(p.lon)+'">Ver en el mapa ↗</a></p><div class="toolbar"><button type="button" class="light" data-place-edit="'+p.id+'">Editar</button><button type="button" class="light" data-place-add="'+p.id+'">Añadir a un viaje</button><button type="button" class="light" data-place-delete="'+p.id+'">Eliminar</button></div></article>').join(''):'<p>No hay lugares que mostrar.</p>';
  }
  function editor(p){
   editing=p?.id||null;const f=$('place-form');f.reset();
@@ -44,15 +44,23 @@ export function mountPlaces({api,account,rows,getTrip,owns,saveTravel,kmzPoints,
    if(b.dataset.placeEdit){editor(p);return}
    if(b.dataset.placeDelete){if(!confirm('¿Eliminar este lugar de tu colección? Los puntos de los viajes no se eliminarán.'))return;await api('au_ido_lugares?id=eq.'+encodeURIComponent(id),{method:'DELETE'});await reload();error('Lugar eliminado.');return}
    const trips=rows().filter(owns);if(!trips.length)throw Error('Necesitas un viaje propio para añadir este lugar.');
-   $('place-trip').innerHTML=trips.map(t=>'<option value="'+esc(t.id)+'">'+esc(t.data.nombre)+'</option>').join('');$('place-trip-dialog').dataset.placeId=id;$('place-trip-dialog').showModal();
+   $('place-trip').innerHTML=trips.map(t=>'<option value="'+esc(t.id)+'">'+esc(t.data.nombre)+'</option>').join('');tripSelection=[id];$('place-trip-error').textContent='';$('place-trip-dialog').showModal();
   }catch(x){error(x)}
  };
  $('place-trip-cancel').onclick=()=>$('place-trip-dialog').close();
+ $('place-add-selected').onclick=()=>{try{
+  const ids=Array.from($('places-list').querySelectorAll('[data-place-select]:checked')).map(x=>x.dataset.placeSelect);
+  if(!ids.length)throw Error('Selecciona al menos un lugar.');
+  const trips=rows().filter(owns);if(!trips.length)throw Error('Necesitas un viaje propio para añadir lugares.');
+  $('place-trip').innerHTML=trips.map(t=>'<option value="'+esc(t.id)+'">'+esc(t.data.nombre)+'</option>').join('');
+  tripSelection=ids;$('place-trip-error').textContent='';$('place-trip-dialog').showModal();
+ }catch(x){error(x)}};
  $('place-trip-add').onclick=async()=>{try{
-  const p=places.find(x=>x.id===$('place-trip-dialog').dataset.placeId),trip=rows().find(x=>x.id===$('place-trip').value);if(!p||!owns(trip))throw Error('Selecciona un viaje propio.');
-  const points=trip.data.waypoints||[];if(points.some(x=>x.placeId===p.id||key(x)===key(p)))throw Error('Este lugar ya está en el viaje.');
-  await saveTravel(trip,{...trip.data,waypoints:[...points,{lat:p.lat,lon:p.lon,nombre:p.nombre,descripcion:p.descripcion,icono:'punto',placeId:p.id}]});
-  $('place-trip-dialog').close();onTripChanged();error('Lugar añadido al viaje. Puedes incorporarlo a un tramo desde el mapa.');
+  const trip=rows().find(x=>x.id===$('place-trip').value);if(!owns(trip))throw Error('Selecciona un viaje propio.');
+  const points=trip.data.waypoints||[], selected=places.filter(p=>tripSelection.includes(p.id)), fresh=selected.filter(p=>!points.some(x=>x.placeId===p.id||key(x)===key(p)));
+  if(!fresh.length)throw Error('Los lugares seleccionados ya están en el viaje.');
+  await saveTravel(trip,{...trip.data,waypoints:[...points,...fresh.map(p=>({lat:p.lat,lon:p.lon,nombre:p.nombre,descripcion:p.descripcion,icono:'punto',placeId:p.id}))]});
+  $('place-trip-dialog').close();onTripChanged();error(fresh.length+' lugar(es) añadido(s) al viaje. Puedes incorporarlos a un tramo desde el mapa.');await reload();
  }catch(x){$('place-trip-error').textContent=x.message}};
  $('place-import').onclick=()=>$('place-file').click();
  $('place-file').onchange=async e=>{try{
