@@ -1,3 +1,4 @@
+import {mountPlaces} from './lugares.mjs?v=20261203-1';
 import {mountDiary} from './diario.mjs?v=20261201-1';
 import {mountRestaurants} from './restaurantes.mjs?v=20261201-1';
 import {myMapsLinks,myMapsId} from '../lib/my-maps.mjs';
@@ -168,7 +169,7 @@ function drawMap(fit=true){
 
  $('pointList').innerHTML=visiblePointIndices.length?'<ol class="waypoint-list">'+visiblePointIndices.map(i=>{const p=points[i];
   const selected=i===selectedPointIndex,canEdit=owns(selectedMapTrip),name=esc(p.nombre||'Punto '+(i+1));
-  return '<li class="waypoint-row"><button type="button" class="waypoint-select" data-point="'+i+'" aria-pressed="'+selected+'">'+waypointIcons[waypointIconName(p)]+' '+name+'</button>'+(selected&&canEdit?'<div class="waypoint-actions"><button type="button" class="light" data-point-up="'+i+'" '+(i===0?'disabled':'')+' aria-label="Subir '+name+'">↑ Subir</button><button type="button" class="light" data-point-down="'+i+'" '+(i===points.length-1?'disabled':'')+' aria-label="Bajar '+name+'">↓ Bajar</button><button type="button" class="light" data-point-edit="'+i+'">Editar</button><button type="button" class="light" data-point-move="'+i+'">Mover en mapa</button><button type="button" class="light" data-point-delete="'+i+'">Eliminar</button></div>':'')+'</li>';
+  return '<li class="waypoint-row"><button type="button" class="waypoint-select" data-point="'+i+'" aria-pressed="'+selected+'">'+waypointIcons[waypointIconName(p)]+' '+name+'</button>'+(selected&&canEdit?'<div class="waypoint-actions"><button type="button" class="light" data-point-up="'+i+'" '+(i===0?'disabled':'')+' aria-label="Subir '+name+'">↑ Subir</button><button type="button" class="light" data-point-down="'+i+'" '+(i===points.length-1?'disabled':'')+' aria-label="Bajar '+name+'">↓ Bajar</button><button type="button" class="light" data-point-edit="'+i+'">Editar</button><button type="button" class="light" data-point-to-library="'+i+'">Guardar en Mis lugares</button><button type="button" class="light" data-point-move="'+i+'">Mover en mapa</button><button type="button" class="light" data-point-delete="'+i+'">Eliminar</button></div>':'')+'</li>';
  }).join('')+'</ol>':(activeRoute?'<p class="small">No hay puntos cercanos ni añadidos a este tramo.</p>':'<p class="small">Todavía no hay puntos guardados.</p>');
  if(activeRoute){const others=points.map((p,i)=>({p,i})).filter(x=>!visiblePoints.has(x.i));$('pointList').insertAdjacentHTML('beforeend','<p class="small">Se muestran puntos asociados y sugeridos a menos de 200 m del trazado.</p>'+(owns(selectedMapTrip)&&others.length?'<details><summary>Ver otros puntos del viaje ('+others.length+')</summary><p class="small">Añadir un punto prepara el recálculo de la ruta para pasar por él. Revisa el trazado antes de guardarlo.</p>'+others.map(({p,i})=>'<p>'+esc(p.nombre||'Punto')+' <button class="light" type="button" data-route-add-point="'+i+'">Añadir al tramo</button></p>').join('')+'</details>':''));}
  drawDraft();
@@ -242,13 +243,23 @@ for(const [input,checkbox] of [['orsKey','rememberOrsKey'],['routeEditKey','rout
  $(input).addEventListener('input',()=>{if($(checkbox).checked)updateRememberedOrsKey(input,checkbox)});
  $(input).addEventListener('change',()=>{if($(checkbox).checked)updateRememberedOrsKey(input,checkbox)});
 }
+
+$('ors-config-open').onclick=async()=>{const dialog=$('ors-config');$('ors-config-status').textContent='';$('ors-account-key').value='';dialog.showModal();try{const exists=await auth.api('/rest/v1/rpc/au_ido_ors_existe',{method:'POST',body:'{}'});$('ors-config-status').textContent=exists?'Tu cuenta tiene una clave guardada.':'Todavía no tienes una clave guardada en tu cuenta.'}catch(e){$('ors-config-status').textContent='No se ha podido consultar la configuración: '+e.message}};
+$('ors-config-close').onclick=()=>$('ors-config').close();
+$('ors-config-save').onclick=async()=>{const field=$('ors-account-key'),key=field.value.trim();if(!key){$('ors-config-status').textContent='Introduce tu clave.';return}try{await auth.api('/rest/v1/rpc/au_ido_ors_guardar',{method:'POST',body:JSON.stringify({clave:key})});field.value='';try{localStorage.removeItem(orsStorageKey)}catch{}$('orsKey').value='';$('routeEditKey').value='';$('ors-config-status').textContent='Clave guardada en tu cuenta.'}catch(e){$('ors-config-status').textContent=e.message}};
+$('ors-config-delete').onclick=async()=>{if(!confirm('¿Eliminar la clave guardada en tu cuenta?'))return;try{await auth.api('/rest/v1/rpc/au_ido_ors_borrar',{method:'POST',body:'{}'});$('ors-config-status').textContent='Clave eliminada de tu cuenta.'}catch(e){$('ors-config-status').textContent=e.message}};
+async function requestRoadRoute(key,body){
+ if(key)return fetch('https://api.heigit.org/openrouteservice/v2/directions/driving-hgv/geojson',{method:'POST',headers:{Authorization:key,'Content-Type':'application/json'},body:JSON.stringify(body)});
+ const data=await auth.api('/functions/v1/ors-route',{method:'POST',body:JSON.stringify(body)});
+ return new Response(JSON.stringify(data),{status:200,headers:{'Content-Type':'application/json'}});
+}
+
 function editRouteStatus(message){$('routeEditStatus').textContent=message;const panel=$('routeMapStatus');panel.textContent=message;panel.hidden=!routeEdit||routeEdit.mode!=='edit'}
 async function recalculateEditedSection(edit,index,indices,newPoint){
  if(routeEdit!==edit||edit.mode!=='edit')return;
  if(routeEditBusy){editRouteStatus('Espera a que termine el cálculo actual.');drawMap(false);return}
  edit.recalculated=false;$('routeEditSave').disabled=false;
  const key=$('routeEditKey').value.trim(),number=id=>Number($(id).value),length=number('routeEditLength'),width=number('routeEditWidth'),height=number('routeEditHeight'),weight=number('routeEditWeight');
- if(!key){editRouteStatus('Introduce la clave de openrouteservice para recalcular por carretera.');drawMap(false);return}
  if($('routeEditRemember').checked)updateRememberedOrsKey('routeEditKey','routeEditRemember');
  if(!(length>0&&length<=30&&width>0&&width<=5&&height>0&&height<=6&&weight>0&&weight<=50)){editRouteStatus('Comprueba las dimensiones e introduce la MMA de la ficha técnica.');drawMap(false);return}
  const stops=edit.stops.map(p=>[p.lat,p.lon]);if(stops.length>50){editRouteStatus('Máximo 50 puntos por ruta.');return}
@@ -257,7 +268,7 @@ async function recalculateEditedSection(edit,index,indices,newPoint){
  const body={coordinates:stops.map(p=>[p[1],p[0]]),options:{vehicle_type:'hgv',profile_params:{restrictions:{length,width,height,weight}},...(avoid.length?{avoid_features:avoid}:{})}};
  routeEditBusy=true;$('routeEditSave').disabled=true;editRouteStatus('Recalculando el tramo completo por carretera…');
  try{
-  const response=await fetch('https://api.heigit.org/openrouteservice/v2/directions/driving-hgv/geojson',{method:'POST',headers:{Authorization:key,'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const response=await (key?fetch('https://api.heigit.org/openrouteservice/v2/directions/driving-hgv/geojson',{method:'POST',headers:{Authorization:key,'Content-Type':'application/json'},body:JSON.stringify(body)}):requestRoadRoute('',body));
   if(!response.ok){let message='No se ha podido recalcular la ruta (HTTP '+response.status+').';try{const data=await response.json();if(data?.error?.message)message+=' '+data.error.message}catch{}throw Error(message)}
   const data=await response.json(),line=data.features?.[0]?.geometry;
   if(line?.type!=='LineString'||!Array.isArray(line.coordinates)||line.coordinates.length<2)throw Error('El servicio no ha devuelto una carretera válida. Prueba más cerca de una vía.');
@@ -339,7 +350,7 @@ for(const id of ['vehicleLength','vehicleWidth','vehicleHeight','vehicleWeight',
 $('draftCalculate').onclick=async()=>{
  const trip=getSelected(),serial=++requestSerial;if(!owns(trip)||mapCreateMode!=='route')return;
  if(draftPoints.length<2){draftStatus('Marca al menos dos puntos.');return}
- const key=$('orsKey').value.trim();if(!key){draftStatus('Para calcular por carretera necesitas tu clave de openrouteservice. Introdúcela en el campo indicado.');$('orsKey').focus();return}
+ const key=$('orsKey').value.trim();
  if($('rememberOrsKey').checked)updateRememberedOrsKey('orsKey','rememberOrsKey');
  const number=id=>Number($(id).value),length=number('vehicleLength'),width=number('vehicleWidth'),height=number('vehicleHeight'),weight=number('vehicleWeight');
  if(!(length>0&&length<=30&&width>0&&width<=5&&height>0&&height<=6&&weight>0&&weight<=50)){draftStatus('Comprueba las dimensiones e introduce la MMA que aparece en la ficha técnica.');return}
@@ -347,7 +358,7 @@ $('draftCalculate').onclick=async()=>{
  const body={coordinates:points,options:{vehicle_type:'hgv',profile_params:{restrictions:{length,width,height,weight}},...(avoid.length?{avoid_features:avoid}:{})}};
  $('draftCalculate').disabled=true;draftStatus('Calculando por carretera…');
  try{
-  const response=await fetch('https://api.heigit.org/openrouteservice/v2/directions/driving-hgv/geojson',{method:'POST',headers:{Authorization:key,'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const response=await (key?fetch('https://api.heigit.org/openrouteservice/v2/directions/driving-hgv/geojson',{method:'POST',headers:{Authorization:key,'Content-Type':'application/json'},body:JSON.stringify(body)}):requestRoadRoute('',body));
   if(!response.ok){let message='No se ha podido calcular la ruta (HTTP '+response.status+').';try{const err=await response.json();if(err?.error?.message)message+=' '+err.error.message}catch{}throw Error(message)}
   const data=await response.json();if(serial!==requestSerial||chosenId!==trip.id||mapCreateMode!=='route')return;
   const line=data.features?.[0]?.geometry;if(line?.type!=='LineString'||!Array.isArray(line.coordinates)||line.coordinates.length<2)throw Error('El servicio no ha devuelto un trazado válido. Comprueba que los puntos estén junto a una carretera.');
@@ -496,6 +507,8 @@ $('backup').onclick=()=>{try{if(!account)throw Error('Inicia sesión primero.');
 $('restore').onclick=()=>$('restoreFile').click();
 $('restoreFile').onchange=async e=>{const file=e.target.files[0];if(!file)return;try{if(file.size>20*1024*1024)throw Error('La copia supera 20 MB.');let value=JSON.parse(await file.text());if(value.format==='au-ido-backup-v1')value=value.viajes;validateTravelBackup(value);const newRows=travelRestoreRows(value,rows,userId(),()=>crypto.randomUUID());if(!newRows.length){msg('Todos los viajes de esta copia ya están presentes.');return}if(!confirm('Se recuperarán '+newRows.length+' viajes como privados en tu cuenta. No se sobrescriben los actuales ni se recuperan permisos. ¿Continuar?'))return;let restored=0;try{for(const record of newRows){await api('au_ido_viajes_privados',{method:'POST',body:JSON.stringify(record)});restored++}}catch(error){throw Error('Se recuperaron '+restored+' de '+newRows.length+' viajes. '+error.message+' Puedes volver a importar para continuar sin duplicados.')}await load();msg(restored+' viajes recuperados como privados. Revisa sus datos antes de compartirlos.')}catch(error){await load();msg(error.message)}finally{e.target.value=''}};
 
+$('places-open-trip').onclick=()=>$('places-open').click();
+mountPlaces({api,account:()=>account,rows:()=>rows,getTrip:getSelected,owns,saveTravel,kmzPoints,parsePointKml,onTripChanged:()=>{if(chosenId){selectedMapTrip=getSelected();drawMap(false)}}});
 const diary=mountDiary({getTrip:getSelected,owns,saveTravel});
 const restaurants=mountRestaurants({rows:()=>rows,getTrip:getSelected,owns,saveTravel,getExpenses:()=>extra.expenses,refreshExpenses:loadDetailData,openTrip:async id=>{try{await openDetail(id);setTab('restaurantes')}catch(e){msg(e.message)}}});
 load();
