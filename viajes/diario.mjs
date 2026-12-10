@@ -2,7 +2,7 @@
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 export function diaryLinks(value){const lines=String(value||'').split(/\r?\n/).map(x=>x.trim()).filter(Boolean);if(lines.length>20)throw Error('Añade como máximo 20 enlaces por día.');return lines.map(line=>{if(line.length>2000)throw Error('Un enlace es demasiado largo.');let u;try{u=new URL(line)}catch{throw Error('Cada enlace debe ser una dirección web completa que empiece por https://.')}if(u.protocol!=='https:'||u.username||u.password)throw Error('Cada enlace debe empezar por https:// y no contener credenciales.');return u.href})}
 export function diaryMarkdown(trip,entries){const lines=['# Diario de viaje: '+trip,'','Material para preparar reels o vídeos. Revisa los enlaces y los permisos antes de compartir.',''];for(const entry of [...entries].sort((a,b)=>a.fecha.localeCompare(b.fecha)||String(a.creado).localeCompare(String(b.creado)))){lines.push('## '+entry.fecha+(entry.titulo?' · '+entry.titulo:''),'');for(const [label,key] of [['Lugar','lugar'],['Experiencias','experiencias'],['Momentos destacados','momentos'],['Ideas para vídeos','ideas']])if(entry[key])lines.push('### '+label,'',entry[key],'');if(entry.enlaces?.length)lines.push('### Material enlazado','',...entry.enlaces.map((x,i)=>(i+1)+'. '+x),'')}return lines.join('\n')}
-export function mountDiary({getTrip,owns,saveTravel,streetMapTiles}){
+export function mountDiary({getTrip,owns,saveTravel,streetMapTiles,routeColor}){
  const panel=document.getElementById('panel-diario'),dialog=document.getElementById('diary-editor'),form=document.getElementById('diary-form');let draft=null,busy=false;
  const picker=document.getElementById('diary-place-picker');
  const placeStatus=document.getElementById('diary-place-status');
@@ -17,16 +17,31 @@ export function mountDiary({getTrip,owns,saveTravel,streetMapTiles}){
   if(!draft||busy||trip?.id!==draft.tripId||!owns(trip)||picker.open)return;
   const points=(trip.data.waypoints||[]).filter(p=>p&&typeof p.nombre==='string'&&p.nombre.trim()&&
    Number.isFinite(p.lat)&&Math.abs(p.lat)<=90&&Number.isFinite(p.lon)&&Math.abs(p.lon)<=180);
+  const bounds=points.map(p=>[p.lat,p.lon]);
+  const routes=(trip.data.rutas||[]).flatMap((route,index)=>{
+   const coords=route?.coords;
+   if(!Array.isArray(coords)||coords.length<2||!coords.every(p=>Array.isArray(p)&&Number.isFinite(p[0])&&Math.abs(p[0])<=90&&Number.isFinite(p[1])&&Math.abs(p[1])<=180))return [];
+   return [{route,index,coords}];
+  });
   placeStatus.hidden=true;
-  if(!points.length||!window.L){
-   placeStatus.textContent=points.length?'No se ha podido cargar el mapa. Puedes escribir el lugar.':'Este viaje todavía no tiene puntos guardados en el mapa.';
+  if((!points.length&&!routes.length)||!window.L){
+   placeStatus.textContent=!window.L?'No se ha podido cargar el mapa. Puedes escribir el lugar.':'Este viaje todavía no tiene puntos ni tramos guardados.';
    placeStatus.hidden=false;
    return;
   }
   const activeDraft=draft;
+  document.getElementById('diary-place-hint').textContent=points.length
+   ?'Pulsa un punto del viaje para usar su nombre.'
+   :'Este viaje tiene tramos, pero aún no tiene puntos guardados. Puedes escribir el lugar en el diario.';
   picker.showModal();
   placeMap=L.map('diary-place-map');
   streetMapTiles().addTo(placeMap);
+  for(const {route,index,coords} of routes){
+   L.polyline(coords,{color:routeColor(index),weight:4,dashArray:route.straightFallback?'6 6':undefined})
+    .bindTooltip(esc(route.nombre||'Tramo '+(index+1)))
+    .addTo(placeMap);
+   for(const coord of coords)bounds.push(coord);
+  }
   for(const point of points){
    const name=point.nombre.trim();
    L.marker([point.lat,point.lon],{title:name,alt:name})
@@ -38,7 +53,7 @@ export function mountDiary({getTrip,owns,saveTravel,streetMapTiles}){
     })
     .addTo(placeMap);
   }
-  placeMap.fitBounds(points.map(p=>[p.lat,p.lon]),{padding:[24,24],maxZoom:15});
+  placeMap.fitBounds(bounds,{padding:[24,24],maxZoom:15});
  };
  document.getElementById('diary-place-cancel').onclick=()=>picker.close();
  picker.addEventListener('close',()=>{placeMap?.remove();placeMap=null});

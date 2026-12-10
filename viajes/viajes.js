@@ -1,6 +1,6 @@
 import {mountAreas} from './areas.mjs?v=20261206-1';
 import {mountPlaces} from './lugares.mjs?v=20261203-1';
-import {mountDiary} from './diario.mjs?v=20261210-mapa1';
+import {mountDiary} from './diario.mjs?v=20261210-tramos1';
 import {mountRestaurants} from './restaurantes.mjs?v=20261201-1';
 import {myMapsLinks,myMapsId} from '../lib/my-maps.mjs';
 import * as auth from '../store.js';
@@ -585,6 +585,6 @@ $('restoreFile').onchange=async e=>{const file=e.target.files[0];if(!file)return
 $('places-open-trip').onclick=()=>$('places-open').click();
 mountAreas({rows:()=>rows,owns,saveTravel,onTripChanged:()=>{if(chosenId){selectedMapTrip=getSelected();drawMap(false)}}});
 mountPlaces({api,account:()=>account,rows:()=>rows,getTrip:getSelected,owns,saveTravel,kmzPoints,parsePointKml,onTripChanged:()=>{if(chosenId){selectedMapTrip=getSelected();drawMap(false)}}});
-const diary=mountDiary({getTrip:getSelected,owns,saveTravel,streetMapTiles});
+const diary=mountDiary({getTrip:getSelected,owns,saveTravel,streetMapTiles,routeColor});
 const restaurants=mountRestaurants({rows:()=>rows,getTrip:getSelected,owns,saveTravel,getExpenses:()=>extra.expenses,refreshExpenses:loadDetailData,openTrip:async id=>{try{await openDetail(id);setTab('restaurantes')}catch(e){msg(e.message)}}});
 load();
