@@ -225,9 +225,9 @@ document.addEventListener('click',async e=>{
 });
 
 
-let mapCreateMode='',draftPoints=[],draftLabels=[],calculatedRoute=null,requestSerial=0,movingPointIndex=-1,waypointDraft=null;
-function cancelDraft(){mapCreateMode='';draftPoints=[];draftLabels=[];calculatedRoute=null;movingPointIndex=-1;requestSerial++;if($('routeCreator'))$('routeCreator').hidden=true;if($('orsKey'))$('orsKey').value=''}
-function drawDraft(){if(!mapLayer)return;for(const [i,p] of draftPoints.entries())L.circleMarker(p,{radius:6,color:'#242426',fillColor:'#fff',fillOpacity:1}).bindTooltip(String(i+1)).addTo(mapLayer);const coords=calculatedRoute||draftPoints;if(coords.length>1)L.polyline(coords,{color:'#242426',weight:3,dashArray:calculatedRoute?'':'6 6'}).addTo(mapLayer)}
+let mapCreateMode='',draftPoints=[],draftLabels=[],draftEndpoint=null,calculatedRoute=null,requestSerial=0,movingPointIndex=-1,waypointDraft=null;
+function cancelDraft(){mapCreateMode='';draftPoints=[];draftLabels=[];draftEndpoint=null;calculatedRoute=null;movingPointIndex=-1;requestSerial++;if($('routeCreator'))$('routeCreator').hidden=true;if($('orsKey'))$('orsKey').value=''}
+function drawDraft(){if(!mapLayer)return;for(const [i,p] of draftPoints.entries())L.circleMarker(p,{radius:6,color:'#242426',fillColor:'#fff',fillOpacity:1}).bindTooltip(i===0?'Origen A':i===draftPoints.length-1?'Destino B':'Parada '+i).addTo(mapLayer);const coords=calculatedRoute||draftPoints;if(coords.length>1)L.polyline(coords,{color:'#242426',weight:3,dashArray:calculatedRoute?'':'6 6'}).addTo(mapLayer)}
 function draftStatus(s){$('draftStatus').textContent=s}
 function onMapCreateClick(e){
  if(!selectedMapTrip||selectedMapTrip.id!==chosenId||!owns(selectedMapTrip))return;
@@ -434,12 +434,31 @@ function refreshSavedStops(){
  $('savedStopSelect').innerHTML='<option value="">Selecciona un waypoint</option>'+sortedWaypointEntries(points).map(({p,i})=>'<option value="'+i+'">'+waypointIcons[waypointIconName(p)]+' '+esc(p.nombre)+'</option>').join('');
 }
 function renderDraftStops(){
- $('draftStopList').innerHTML=draftLabels.map((label,i)=>{const role=i===0?'Origen A':i===draftLabels.length-1?'Destino B':'Parada '+i;return '<li><strong>'+role+'</strong> · '+esc(label)+' <button type="button" class="light" data-draft-up="'+i+'" '+(i===0?'disabled':'')+' aria-label="Subir '+esc(role)+'">↑</button> <button type="button" class="light" data-draft-down="'+i+'" '+(i===draftLabels.length-1?'disabled':'')+' aria-label="Bajar '+esc(role)+'">↓</button> <button type="button" class="light" data-draft-remove="'+i+'" aria-label="Quitar '+esc(role)+'">Quitar</button></li>'}).join('');
+ draftEndpoint=null;
+ const rows=draftLabels.map((label,i)=>{
+  const last=i===draftLabels.length-1,endpoint=i===0?'origin':last?'destination':'',role=i===0?'Origen A':last?'Destino B':'Parada '+i;
+  const change=endpoint?'<button type="button" class="light" data-draft-endpoint="'+endpoint+'" aria-label="Cambiar '+role+'">Cambiar</button> ':'';
+  return '<li><strong>'+role+'</strong> · '+esc(label)+' '+change+
+   '<button type="button" class="light" data-draft-up="'+i+'" '+(i===0?'disabled':'')+' aria-label="Subir '+role+'">↑</button> '+
+   '<button type="button" class="light" data-draft-down="'+i+'" '+(last?'disabled':'')+' aria-label="Bajar '+role+'">↓</button> '+
+   '<button type="button" class="light" data-draft-remove="'+i+'" aria-label="Quitar '+role+'">Quitar</button></li>';
+ });
+ if(!draftLabels.length)rows.push('<li><strong>Origen A</strong> · <button type="button" class="light" data-draft-endpoint="origin">Seleccionar origen</button></li>');
+ if(draftLabels.length<2)rows.push('<li><strong>Destino B</strong> · <button type="button" class="light" data-draft-endpoint="destination" '+(!draftLabels.length?'disabled':'')+'>Seleccionar destino</button></li>');
+ $('draftStopList').innerHTML=rows.join('');
 }
+$('draftStopList').addEventListener('click',e=>{
+ const button=e.target.closest('[data-draft-endpoint]');
+ if(!button||button.disabled||mapCreateMode!=='route')return;
+ draftEndpoint=button.dataset.draftEndpoint;
+ draftStatus(draftEndpoint==='origin'?'Selecciona el origen A en el mapa o en la lista.':'Selecciona el destino B en el mapa o en la lista.');
+});
 function addDraftStop(coords,label){
  if(mapCreateMode!=='route'||!owns(getSelected()))return;
- if(draftPoints.length>=50){draftStatus('Máximo 50 puntos por ruta.');return}
- const i=draftPoints.length<2?draftPoints.length:draftPoints.length-1;draftPoints.splice(i,0,coords);draftLabels.splice(i,0,label||'Punto seleccionado');calculatedRoute=null;requestSerial++;renderDraftStops();draftStatus(draftPoints.length===1?'Origen A seleccionado. Selecciona el destino B.':draftPoints.length===2?'Origen y destino seleccionados. Añade paradas o pulsa Crear ruta por carretera.':(draftPoints.length-2)+' paradas intermedias. Pulsa Crear ruta por carretera.');drawMap(false)
+ const replacing=draftEndpoint==='origin'?draftPoints.length>0:draftEndpoint==='destination'&&draftPoints.length>1;
+ if(!replacing&&draftPoints.length>=50){draftStatus('Máximo 50 puntos por ruta.');return}
+ const i=draftEndpoint==='origin'?0:draftEndpoint==='destination'?Math.max(1,draftPoints.length-1):draftPoints.length<2?draftPoints.length:draftPoints.length-1;
+ draftPoints.splice(i,replacing?1:0,coords);draftLabels.splice(i,replacing?1:0,label||'Punto seleccionado');calculatedRoute=null;requestSerial++;renderDraftStops();draftStatus(draftPoints.length===1?'Origen A seleccionado. Selecciona el destino B.':draftPoints.length===2?'Origen y destino seleccionados. Añade paradas o pulsa Crear ruta por carretera.':(draftPoints.length-2)+' paradas intermedias. Pulsa Crear ruta por carretera.');drawMap(false)
 }
 $('addSavedStop').onclick=()=>{const value=$('savedStopSelect').value;if(value===''){draftStatus('Selecciona primero un waypoint.');return}const point=(getSelected()?.data.waypoints||[])[Number(value)];if(point)addDraftStop([point.lat,point.lon],point.nombre)};
 function openWaypointEditor(coords,index){
