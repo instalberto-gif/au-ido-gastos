@@ -147,7 +147,7 @@ function sortedWaypointEntries(points){
 function drawMap(fit=true){
  if(!travelMap||!selectedMapTrip)return;
  mapLayer.clearLayers();const routes=selectedMapTrip.data.rutas||[],points=selectedMapTrip.data.waypoints||[],activeRoute=routes[selectedRouteIndex],visiblePointIndices=['route-edit-pick-existing','route-edit-add-existing'].includes(mapCreateMode)?points.map((_,i)=>i):activeRoute?Array.from(new Set([...pointsForRoute(activeRoute,points),...(routeEdit?.mode==='edit'&&routeEdit.index===selectedRouteIndex?routeEdit.stops.map(p=>p.pointIndex).filter(Number.isInteger):[])])):points.map((_,i)=>i),visiblePoints=new Set(visiblePointIndices);
- routes.forEach((route,i)=>{const coords=routeEdit?.mode==='edit'&&routeEdit.index===i?routeEdit.coords:route.coords;if(!hiddenRoutes.has(i)&&coords?.length>1)L.polyline(coords,{color:routeColor(i),weight:4}).bindTooltip(esc(route.nombre||'Tramo '+(i+1))).addTo(mapLayer)});
+ routes.forEach((route,i)=>{const displayed=routeEdit?.mode==='edit'&&routeEdit.index===i?routeEdit:route;const {coords,straightFallback}=displayed;if(!hiddenRoutes.has(i)&&coords?.length>1)L.polyline(coords,{color:routeColor(i),weight:4,dashArray:straightFallback?'6 6':undefined}).bindTooltip(esc((route.nombre||'Tramo '+(i+1))+(straightFallback?' · Línea recta':''))).addTo(mapLayer)});
  if(routeEdit?.mode==='edit'){for(const [i,stop] of routeEdit.stops.entries())L.circleMarker([stop.lat,stop.lon],{radius:7,color:'#242426',fillColor:'#fff',fillOpacity:1}).bindTooltip(i===0?'Origen':i===routeEdit.stops.length-1?'Destino':'Parada '+i).addTo(mapLayer)}
  for(const [pointIndex,p] of points.entries())if(visiblePoints.has(pointIndex)&&Number.isFinite(p.lat)&&Number.isFinite(p.lon)){
   const kind=waypointIconName(p),icon=L.divIcon({className:'waypoint-icon',html:kind==='autocaravana'?'<span aria-hidden="true">🚐<b class="parking-badge">P</b></span>':'<span aria-hidden="true">'+waypointIcons[kind]+'</span>',iconSize:[34,34],iconAnchor:[17,30]});
@@ -281,9 +281,13 @@ async function recalculateEditedSection(edit,index,indices,newPoint){
   if(raw.some(p=>!Number.isFinite(p[0])||!Number.isFinite(p[1])||Math.abs(p[0])>90||Math.abs(p[1])>180))throw Error('El servicio ha devuelto coordenadas no válidas.');
   const step=Math.max(1,Math.ceil(raw.length/4000)),part=raw.filter((p,i)=>i%step===0||i===raw.length-1);
   if(routeEdit!==edit)return;
-  edit.coords=part;edit.recalculated=true;
+  edit.coords=part;edit.straightFallback=false;edit.recalculated=true;
   editRouteStatus('Tramo completo recalculado por carretera. Revisa el recorrido y pulsa Guardar trazado. Las restricciones pueden estar incompletas.');
- }catch(error){if(routeEdit===edit)editRouteStatus(error.message||'No se ha podido contactar con el servicio de rutas.')}
+ }catch{
+  if(routeEdit!==edit)return;
+  edit.coords=stops;edit.straightFallback=true;edit.recalculated=true;
+  editRouteStatus('No se ha podido calcular por carretera. Se han unido las paradas con líneas rectas. Revisa el mapa y pulsa Guardar trazado.');
+ }
  finally{routeEditBusy=false;$('routeEditSave').disabled=false;$('routeEditCalculate').disabled=false;if(routeEdit===edit)drawMap(false)}
 }
 
@@ -316,7 +320,7 @@ document.addEventListener('click',e=>{
  const trip=getSelected(),isEdit=b.dataset.routeEdit!==undefined,index=Number(isEdit?b.dataset.routeEdit:b.dataset.routeSplit),route=trip?.data.rutas?.[index];
  if(!owns(trip)||trip.id!==selectedMapTrip?.id||!route||!Array.isArray(route.coords)||route.coords.length<2)return;
  if(routeEdit&&!confirm('¿Descartar la edición del tramo que tienes abierta?'))return;
- cancelDraft();routeEdit={mode:isEdit?'edit':'split',tripId:trip.id,index,source:JSON.stringify(route),coords:route.coords.map(p=>[...p]),referenceCoords:route.coords.map(p=>[...p]),stops:isEdit?initialRouteStops(route,trip.data.waypoints||[]):[],target:null};hiddenRoutes.delete(index);$('routeEditPanel').hidden=false;$('routeEditSave').hidden=!isEdit;$('routeEditSave').disabled=false;$('routeEditCalculate').hidden=!isEdit;$('routeMapStatus').hidden=!isEdit;$('routeEditRoadSettings').hidden=!isEdit;$('routeEditStopControls').hidden=!isEdit;if(isEdit){$('routeEditName').value=route.nombre||'Tramo '+(index+1);routeEdit.originalStops=JSON.stringify(routeEdit.stops);restoreOrsKey();for(const [target,source] of [['routeEditLength','vehicleLength'],['routeEditWidth','vehicleWidth'],['routeEditHeight','vehicleHeight'],['routeEditWeight','vehicleWeight']])$(target).value=$(source).value;for(const [target,source] of [['routeEditAvoidTolls','avoidTolls'],['routeEditAvoidFerries','avoidFerries']])$(target).checked=$(source).checked}
+ cancelDraft();routeEdit={mode:isEdit?'edit':'split',tripId:trip.id,index,source:JSON.stringify(route),coords:route.coords.map(p=>[...p]),straightFallback:route.straightFallback,referenceCoords:route.coords.map(p=>[...p]),stops:isEdit?initialRouteStops(route,trip.data.waypoints||[]):[],target:null};hiddenRoutes.delete(index);$('routeEditPanel').hidden=false;$('routeEditSave').hidden=!isEdit;$('routeEditSave').disabled=false;$('routeEditCalculate').hidden=!isEdit;$('routeMapStatus').hidden=!isEdit;$('routeEditRoadSettings').hidden=!isEdit;$('routeEditStopControls').hidden=!isEdit;if(isEdit){$('routeEditName').value=route.nombre||'Tramo '+(index+1);routeEdit.originalStops=JSON.stringify(routeEdit.stops);restoreOrsKey();for(const [target,source] of [['routeEditLength','vehicleLength'],['routeEditWidth','vehicleWidth'],['routeEditHeight','vehicleHeight'],['routeEditWeight','vehicleWeight']])$(target).value=$(source).value;for(const [target,source] of [['routeEditAvoidTolls','avoidTolls'],['routeEditAvoidFerries','avoidFerries']])$(target).checked=$(source).checked}
  editRouteStatus(isEdit?'Añade o cambia los puntos en orden. Introduce la clave y la MMA y actualiza la ruta por carretera.':'Pulsa sobre el trazado del tramo para elegir el punto de división.');drawMap(false);
 });
 $('routeEditSave').onclick=async()=>{
@@ -330,7 +334,7 @@ $('routeEditSave').onclick=async()=>{
  }
  if(!edit.recalculated){if(confirm('¿Quieres actualizar este tramo por carretera antes de guardarlo? Pasará por los puntos indicados y el recorrido puede cambiar.'))await recalculateEditedSection(edit,null,[],null);if(routeEdit===edit)$('routeEditSave').disabled=false;return;}
  routeEditBusy=true;$('routeEditSave').disabled=true;
- try{const chosen=new Set(edit.stops.map(p=>p.pointIndex).filter(Number.isInteger)),points=(trip.data.waypoints||[]).map((p,i)=>chosen.has(i)&&!p.routePointId?{...p,routePointId:crypto.randomUUID()}:p),ids=[...chosen].map(i=>points[i]?.routePointId).filter(Boolean),routeStops=edit.stops.map(p=>({lat:p.lat,lon:p.lon,label:p.label,pointId:Number.isInteger(p.pointIndex)?points[p.pointIndex]?.routePointId||null:null})),routes=trip.data.rutas.map((r,i)=>i===edit.index?{...r,nombre:name,coords:edit.coords.map(p=>[...p]),waypointIds:ids,routeStops}:r);await saveTravel(trip,{...trip.data,waypoints:points,rutas:routes});routeEdit=null;$('routeEditPanel').hidden=true;$('routeMapStatus').hidden=true;selectedMapTrip=getSelected();drawMap(false);$('mapInfo').textContent+=' Trazado actualizado.'}
+ try{const chosen=new Set(edit.stops.map(p=>p.pointIndex).filter(Number.isInteger)),points=(trip.data.waypoints||[]).map((p,i)=>chosen.has(i)&&!p.routePointId?{...p,routePointId:crypto.randomUUID()}:p),ids=[...chosen].map(i=>points[i]?.routePointId).filter(Boolean),routeStops=edit.stops.map(p=>({lat:p.lat,lon:p.lon,label:p.label,pointId:Number.isInteger(p.pointIndex)?points[p.pointIndex]?.routePointId||null:null})),routes=trip.data.rutas.map((r,i)=>i===edit.index?{...r,nombre:name,coords:edit.coords.map(p=>[...p]),straightFallback:edit.straightFallback,waypointIds:ids,routeStops}:r);await saveTravel(trip,{...trip.data,waypoints:points,rutas:routes});routeEdit=null;$('routeEditPanel').hidden=true;$('routeMapStatus').hidden=true;selectedMapTrip=getSelected();drawMap(false);$('mapInfo').textContent+=' Trazado actualizado.'}
  catch(error){$('routeEditStatus').textContent=error.message}finally{routeEditBusy=false;$('routeEditSave').disabled=false}
 };
 function splitGeometry(coords,click,map){
