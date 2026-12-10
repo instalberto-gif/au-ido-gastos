@@ -1,6 +1,6 @@
 import {mountAreas} from './areas.mjs?v=20261206-1';
 import {mountPlaces} from './lugares.mjs?v=20261203-1';
-import {mountDiary} from './diario.mjs?v=20261201-1';
+import {mountDiary} from './diario.mjs?v=20261210-mapa1';
 import {mountRestaurants} from './restaurantes.mjs?v=20261201-1';
 import {myMapsLinks,myMapsId} from '../lib/my-maps.mjs';
 import * as auth from '../store.js';
@@ -145,7 +145,8 @@ function routeMetrics(coords){
  const mins=Math.round(km/80*60),hours=Math.floor(mins/60),minutes=mins%60;
  return '≈ '+km.toLocaleString('es-ES',{minimumFractionDigits:1,maximumFractionDigits:1})+' km · '+(hours?hours+' h ':'')+minutes+' min';
 }
-function openMap(){selectedMapTrip=getSelected();if(!selectedMapTrip)return;if(mapTripId!==selectedMapTrip.id){mapTripId=selectedMapTrip.id;hiddenRoutes.clear();selectedPointIndex=null;selectedRouteIndex=null;routeEdit=null;$('routeEditPanel').hidden=true;$('routeMapStatus').hidden=true;cancelDraft();}let linked=null;try{linked=myMapsLinks(selectedMapTrip.data.myMapsUrl)}catch{}const google=selectedMapTrip.data.mapProvider==='mymaps'&&linked;$('mymaps-wrap').hidden=!google;$('gpx-wrap').hidden=!!google;$('pointSection').hidden=!!google;$('exportMapGpx').hidden=!!google;$('routeSection').hidden=!!google;$('mapControls').hidden=!!google||!owns(selectedMapTrip);if(google){cancelDraft();if($('mymaps-frame').getAttribute('src')!==linked.embed)$('mymaps-frame').src=linked.embed;$('mymaps-external').href=linked.viewer;$('mapInfo').textContent='Google My Maps · '+selectedMapTrip.data.nombre;return}$('mymaps-frame').removeAttribute('src');if(!window.L){$('mapInfo').textContent='No se ha podido cargar el mapa. Comprueba la conexión a internet.';return}if(!travelMap){travelMap=L.map('travelMap').setView([40,-3],5);travelMap.on('click',onMapCreateClick);const streetMap=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap contributors'}).addTo(travelMap);
+function streetMapTiles(){return L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap contributors'})}
+function openMap(){selectedMapTrip=getSelected();if(!selectedMapTrip)return;if(mapTripId!==selectedMapTrip.id){mapTripId=selectedMapTrip.id;hiddenRoutes.clear();selectedPointIndex=null;selectedRouteIndex=null;routeEdit=null;$('routeEditPanel').hidden=true;$('routeMapStatus').hidden=true;cancelDraft();}let linked=null;try{linked=myMapsLinks(selectedMapTrip.data.myMapsUrl)}catch{}const google=selectedMapTrip.data.mapProvider==='mymaps'&&linked;$('mymaps-wrap').hidden=!google;$('gpx-wrap').hidden=!!google;$('pointSection').hidden=!!google;$('exportMapGpx').hidden=!!google;$('routeSection').hidden=!!google;$('mapControls').hidden=!!google||!owns(selectedMapTrip);if(google){cancelDraft();if($('mymaps-frame').getAttribute('src')!==linked.embed)$('mymaps-frame').src=linked.embed;$('mymaps-external').href=linked.viewer;$('mapInfo').textContent='Google My Maps · '+selectedMapTrip.data.nombre;return}$('mymaps-frame').removeAttribute('src');if(!window.L){$('mapInfo').textContent='No se ha podido cargar el mapa. Comprueba la conexión a internet.';return}if(!travelMap){travelMap=L.map('travelMap').setView([40,-3],5);travelMap.on('click',onMapCreateClick);const streetMap=streetMapTiles().addTo(travelMap);
  const pathsMap=L.tileLayer('https://www.ign.es/wmts/mapa-raster?layer=MTN&style=default&tilematrixset=GoogleMapsCompatible&Service=WMTS&Request=GetTile&Version=1.0.0&Format=image%2Fjpeg&TileMatrix={z}&TileCol={x}&TileRow={y}',{
   maxNativeZoom:17,maxZoom:19,noWrap:true,attribution:'Mapa Topográfico Nacional &copy; IGN España'
  });
@@ -584,6 +585,6 @@ $('restoreFile').onchange=async e=>{const file=e.target.files[0];if(!file)return
 $('places-open-trip').onclick=()=>$('places-open').click();
 mountAreas({rows:()=>rows,owns,saveTravel,onTripChanged:()=>{if(chosenId){selectedMapTrip=getSelected();drawMap(false)}}});
 mountPlaces({api,account:()=>account,rows:()=>rows,getTrip:getSelected,owns,saveTravel,kmzPoints,parsePointKml,onTripChanged:()=>{if(chosenId){selectedMapTrip=getSelected();drawMap(false)}}});
-const diary=mountDiary({getTrip:getSelected,owns,saveTravel});
+const diary=mountDiary({getTrip:getSelected,owns,saveTravel,streetMapTiles});
 const restaurants=mountRestaurants({rows:()=>rows,getTrip:getSelected,owns,saveTravel,getExpenses:()=>extra.expenses,refreshExpenses:loadDetailData,openTrip:async id=>{try{await openDetail(id);setTab('restaurantes')}catch(e){msg(e.message)}}});
 load();
