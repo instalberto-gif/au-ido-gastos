@@ -108,7 +108,6 @@ function renderRouteStops(){
  const points=getSelected()?.data.waypoints||[];
  $('routeEditStops').innerHTML=edit.stops.map((stop,i)=>{const role=i===0?'Origen':i===edit.stops.length-1?'Destino':'Parada '+i,name=esc(stop.label||role),isMiddle=i>0&&i<edit.stops.length-1;return '<li><strong>'+role+'</strong> · '+name+' '+(isMiddle?'<button type="button" class="light" data-stop-target="'+i+'">Cambiar</button> <button type="button" class="light" data-stop-up="'+i+'" '+(i===1?'disabled':'')+' aria-label="Subir '+name+'">↑</button> <button type="button" class="light" data-stop-down="'+i+'" '+(i===edit.stops.length-2?'disabled':'')+' aria-label="Bajar '+name+'">↓</button> <button type="button" class="light" data-stop-remove="'+i+'" aria-label="Quitar '+name+'">✕</button>':'<button type="button" class="light" data-stop-target="'+i+'">Cambiar</button>')+'</li>'}).join('');
  const selected=new Set(edit.stops.map(p=>p.pointIndex).filter(i=>Number.isInteger(i)));
- $('routeEditSelect').innerHTML='<option value="">Selecciona un punto guardado</option>'+sortedWaypointEntries(points).map(({p,i})=>'<option value="'+i+'">'+esc(p.nombre||'Punto')+'</option>').join('');
  const suggestions=points.map((p,i)=>({p,i,near:pointAlongRoute(p,edit.referenceCoords).distance})).filter(x=>!selected.has(x.i)&&x.near<=200);
  $('routeEditSuggestions').innerHTML=suggestions.length?'<details><summary>Puntos cercanos sugeridos ('+suggestions.length+')</summary><p class="small">No se incluyen salvo que los añadas.</p>'+suggestions.map(x=>'<p>'+esc(x.p.nombre||'Punto')+' <button type="button" class="light" data-stop-suggest="'+x.i+'">Añadir</button></p>').join('')+'</details>':'';
  $('routeEditTargetLabel').textContent=edit.target===0?'Elige el nuevo origen':edit.target===edit.stops.length-1?'Elige el nuevo destino':Number.isInteger(edit.target)?'Elige el nuevo punto para la parada '+edit.target:'Añadir parada';
@@ -321,7 +320,6 @@ async function recalculateEditedSection(edit,index,indices,newPoint){
  finally{routeEditBusy=false;$('routeEditSave').disabled=false;$('routeEditCalculate').disabled=false;if(routeEdit===edit)drawMap(false)}
 }
 
-$('routeEditAddSaved').onclick=()=>{const v=$('routeEditSelect').value;if(v===''){editRouteStatus('Selecciona un punto guardado.');return}insertRouteStop(Number(v))};
 $('routeEditAddExisting').onclick=()=>{
  if(routeEdit?.mode!=='edit'||routeEditBusy)return;
  if(!getSelected()?.data.waypoints?.length){editRouteStatus('Este viaje aún no tiene puntos guardados.');return}
@@ -334,7 +332,7 @@ $('routeEditAddMap').onclick=()=>{if(routeEdit?.mode!=='edit'||routeEditBusy)ret
 $('routeEditStops').addEventListener('click',e=>{
  const button=e.target.closest('[data-stop-up],[data-stop-down],[data-stop-remove],[data-stop-target]'),edit=routeEdit;if(!button||!edit||edit.mode!=='edit'||routeEditBusy)return;
  const key=['stopUp','stopDown','stopRemove','stopTarget'].find(k=>button.dataset[k]!==undefined),i=Number(button.dataset[key]),last=edit.stops.length-1;if(!Number.isInteger(i)||i<0||i>last)return;
- if(key==='stopTarget'){edit.target=i;mapCreateMode='route-edit-pick-existing';drawMap(false);editRouteStatus('Pulsa un waypoint del mapa para seleccionarlo o pulsa una zona vacía para crear uno nuevo. También puedes usar la lista.');return}
+ if(key==='stopTarget'){edit.target=i;mapCreateMode='route-edit-pick-existing';drawMap(false);editRouteStatus('Pulsa un waypoint del mapa para seleccionarlo o pulsa una zona vacía para crear uno nuevo.');return}
  if(i===0||i===last)return;
  mapCreateMode='';if(key==='stopRemove')edit.stops.splice(i,1);
  else {const k=i+(key==='stopUp'?-1:1);if(k<=0||k>=last)return;[edit.stops[i],edit.stops[k]]=[edit.stops[k],edit.stops[i]]}
