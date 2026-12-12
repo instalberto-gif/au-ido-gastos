@@ -162,6 +162,11 @@ const waypointNameOrder=new Intl.Collator('es',{sensitivity:'base',numeric:true}
 function sortedWaypointEntries(points){
  return points.map((p,i)=>({p,i})).sort((a,b)=>waypointNameOrder.compare(a.p.nombre||'Punto',b.p.nombre||'Punto'));
 }
+function waypointGoogleLink({lat,lon}){
+ if(!Number.isFinite(lat)||Math.abs(lat)>90||!Number.isFinite(lon)||Math.abs(lon)>180)return '';
+ const query=encodeURIComponent(lat+','+lon);
+ return '<a class="button light" href="https://www.google.com/maps/search/?api=1&amp;query='+query+'" target="_blank" rel="noopener noreferrer">Ver en Google Maps ↗</a>';
+}
 function drawMap(fit=true){
  if(!travelMap||!selectedMapTrip)return;
  const traceButton=$('routeEditTrace'),tracing=mapCreateMode==='route-edit-trace'&&routeEdit?.mode==='edit';
@@ -182,7 +187,7 @@ function drawMap(fit=true){
    if(mapCreateMode==='route-edit-point'||mapCreateMode==='route-edit-trace'){L.DomEvent.stopPropagation(e);onMapCreateClick({latlng:{lat:p.lat,lng:p.lon}});return}
    if(mapCreateMode==='point'||mapCreateMode==='move'){L.DomEvent.stopPropagation(e);onMapCreateClick({latlng:{lat:p.lat,lng:p.lon}});return}
    clearTimeout(popupTimer);const marker=e.target;
-   popupTimer=setTimeout(()=>{if(marker._map&&selectedMapTrip?.id===tripId&&!mapCreateMode&&!routeEdit&&!$('waypointEditor').open)L.popup({autoPan:false}).setLatLng([p.lat,p.lon]).setContent(esc(p.nombre)+(p.descripcion?'<br>'+esc(p.descripcion):'')).openOn(travelMap)},400)
+   popupTimer=setTimeout(()=>{if(marker._map&&selectedMapTrip?.id===tripId&&!mapCreateMode&&!routeEdit&&!$('waypointEditor').open)L.popup({autoPan:false}).setLatLng([p.lat,p.lon]).setContent(esc(p.nombre)+(p.descripcion?'<br>'+esc(p.descripcion):'')+'<div class="waypoint-actions">'+waypointGoogleLink(p)+'</div>').openOn(travelMap)},400)
   }).on('dblclick',e=>{
    L.DomEvent.stopPropagation(e);if(mapCreateMode||routeEdit||!owns(getSelected())||$('waypointEditor').open)return;
    clearTimeout(popupTimer);travelMap.closePopup();openWaypointEditor(null,pointIndex)
@@ -199,7 +204,7 @@ function drawMap(fit=true){
 
  $('pointList').innerHTML=visiblePointIndices.length?'<ol class="waypoint-list">'+sortedWaypointEntries(points).filter(({i})=>visiblePoints.has(i)).map(({p,i})=>{
   const selected=i===selectedPointIndex,canEdit=owns(selectedMapTrip),name=esc(p.nombre||'Punto '+(i+1));
-  return '<li class="waypoint-row"><button type="button" class="waypoint-select" data-point="'+i+'" aria-pressed="'+selected+'">'+waypointIcons[waypointIconName(p)]+' '+name+'</button>'+(selected&&canEdit?'<div class="waypoint-actions"><button type="button" class="light" data-point-up="'+i+'" '+(i===0?'disabled':'')+' aria-label="Subir '+name+'">↑ Subir</button><button type="button" class="light" data-point-down="'+i+'" '+(i===points.length-1?'disabled':'')+' aria-label="Bajar '+name+'">↓ Bajar</button><button type="button" class="light" data-point-edit="'+i+'">Editar</button><button type="button" class="light" data-point-to-library="'+i+'">Guardar en Mis lugares</button><button type="button" class="light" data-point-move="'+i+'">Mover en mapa</button><button type="button" class="light" data-point-delete="'+i+'">Eliminar</button></div>':'')+'</li>';
+  return '<li class="waypoint-row"><button type="button" class="waypoint-select" data-point="'+i+'" aria-pressed="'+selected+'">'+waypointIcons[waypointIconName(p)]+' '+name+'</button><div class="waypoint-actions">'+waypointGoogleLink(p)+'</div>'+(selected&&canEdit?'<div class="waypoint-actions"><button type="button" class="light" data-point-up="'+i+'" '+(i===0?'disabled':'')+' aria-label="Subir '+name+'">↑ Subir</button><button type="button" class="light" data-point-down="'+i+'" '+(i===points.length-1?'disabled':'')+' aria-label="Bajar '+name+'">↓ Bajar</button><button type="button" class="light" data-point-edit="'+i+'">Editar</button><button type="button" class="light" data-point-to-library="'+i+'">Guardar en Mis lugares</button><button type="button" class="light" data-point-move="'+i+'">Mover en mapa</button><button type="button" class="light" data-point-delete="'+i+'">Eliminar</button></div>':'')+'</li>';
  }).join('')+'</ol>':(activeRoute?'<p class="small">No hay puntos cercanos ni añadidos a este tramo.</p>':'<p class="small">Todavía no hay puntos guardados.</p>');
  if(activeRoute){const others=sortedWaypointEntries(points).filter(x=>!visiblePoints.has(x.i));$('pointList').insertAdjacentHTML('beforeend','<p class="small">Se muestran puntos asociados y sugeridos a menos de 200 m del trazado.</p>'+(owns(selectedMapTrip)&&others.length?'<details><summary>Ver otros puntos del viaje ('+others.length+')</summary><p class="small">Añadir un punto prepara el recálculo de la ruta para pasar por él. Revisa el trazado antes de guardarlo.</p>'+others.map(({p,i})=>'<p>'+esc(p.nombre||'Punto')+' <button class="light" type="button" data-route-add-point="'+i+'">Añadir al tramo</button></p>').join('')+'</details>':''));}
  drawDraft();
