@@ -127,6 +127,12 @@ document.addEventListener('fullscreenchange',()=>{const panel=$('mapPanel');if(p
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('mapPanel').classList.contains('map-expanded')&&!$('waypointEditor').open&&!$('waypointMethod').open)closeMapView()});
 const waypointIcons={punto:'📍',autocaravana:'🚐 🅿️',camping:'🏕️',edificio:'🏛️',monumento:'🗿',restaurante:'🍴',ciudad:'🏙️',puerto:'⚓',tienda:'🛍️',naturaleza:'🌳'};
 const waypointIconName=p=>Object.prototype.hasOwnProperty.call(waypointIcons,p?.icono)?p.icono:'punto';
+const routeTypes={vehiculo:'🚐 Vehículo',pie:'🚶 A pie',senderismo:'🥾 Senderismo'};
+const routeType=value=>Object.hasOwn(routeTypes,value)?value:'';
+$('routeTypeFilter').onchange=()=>{
+ if(!routeEdit)selectedRouteIndex=null;
+ drawMap(false);
+};
 const routeColor=i=>'hsl('+Math.round((i*137.508)%360)+' 72% 40%)';
 function routeDistanceKm(coords){
  if(!Array.isArray(coords)||coords.length<2)return null;
@@ -146,7 +152,7 @@ function routeMetrics(coords){
  return '≈ '+km.toLocaleString('es-ES',{minimumFractionDigits:1,maximumFractionDigits:1})+' km · '+(hours?hours+' h ':'')+minutes+' min';
 }
 function streetMapTiles(){return L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap contributors'})}
-function openMap(){selectedMapTrip=getSelected();if(!selectedMapTrip)return;if(mapTripId!==selectedMapTrip.id){mapTripId=selectedMapTrip.id;hiddenRoutes.clear();selectedPointIndex=null;selectedRouteIndex=null;routeEdit=null;$('routeEditPanel').hidden=true;$('routeMapStatus').hidden=true;cancelDraft();}let linked=null;try{linked=myMapsLinks(selectedMapTrip.data.myMapsUrl)}catch{}const google=selectedMapTrip.data.mapProvider==='mymaps'&&linked;$('mymaps-wrap').hidden=!google;$('gpx-wrap').hidden=!!google;$('pointSection').hidden=!!google;$('exportMapGpx').hidden=!!google;$('routeSection').hidden=!!google;$('mapControls').hidden=!!google||!owns(selectedMapTrip);if(google){cancelDraft();if($('mymaps-frame').getAttribute('src')!==linked.embed)$('mymaps-frame').src=linked.embed;$('mymaps-external').href=linked.viewer;$('mapInfo').textContent='Google My Maps · '+selectedMapTrip.data.nombre;return}$('mymaps-frame').removeAttribute('src');if(!window.L){$('mapInfo').textContent='No se ha podido cargar el mapa. Comprueba la conexión a internet.';return}if(!travelMap){travelMap=L.map('travelMap').setView([40,-3],5);travelMap.on('click',onMapCreateClick);const streetMap=streetMapTiles().addTo(travelMap);
+function openMap(){selectedMapTrip=getSelected();if(!selectedMapTrip)return;if(mapTripId!==selectedMapTrip.id){mapTripId=selectedMapTrip.id;$('routeTypeFilter').value='all';hiddenRoutes.clear();selectedPointIndex=null;selectedRouteIndex=null;routeEdit=null;$('routeEditPanel').hidden=true;$('routeMapStatus').hidden=true;cancelDraft();}let linked=null;try{linked=myMapsLinks(selectedMapTrip.data.myMapsUrl)}catch{}const google=selectedMapTrip.data.mapProvider==='mymaps'&&linked;$('mymaps-wrap').hidden=!google;$('gpx-wrap').hidden=!!google;$('pointSection').hidden=!!google;$('exportMapGpx').hidden=!!google;$('routeSection').hidden=!!google;$('mapControls').hidden=!!google||!owns(selectedMapTrip);if(google){cancelDraft();if($('mymaps-frame').getAttribute('src')!==linked.embed)$('mymaps-frame').src=linked.embed;$('mymaps-external').href=linked.viewer;$('mapInfo').textContent='Google My Maps · '+selectedMapTrip.data.nombre;return}$('mymaps-frame').removeAttribute('src');if(!window.L){$('mapInfo').textContent='No se ha podido cargar el mapa. Comprueba la conexión a internet.';return}if(!travelMap){travelMap=L.map('travelMap').setView([40,-3],5);travelMap.on('click',onMapCreateClick);const streetMap=streetMapTiles().addTo(travelMap);
  const pathsMap=L.tileLayer('https://www.ign.es/wmts/mapa-raster?layer=MTN&style=default&tilematrixset=GoogleMapsCompatible&Service=WMTS&Request=GetTile&Version=1.0.0&Format=image%2Fjpeg&TileMatrix={z}&TileCol={x}&TileRow={y}',{
   maxNativeZoom:17,maxZoom:19,noWrap:true,attribution:'Mapa Topográfico Nacional &copy; IGN España'
  });
@@ -162,8 +168,10 @@ function drawMap(fit=true){
  traceButton.hidden=routeEdit?.mode!=='edit';
  traceButton.setAttribute('aria-pressed',String(tracing));
  traceButton.textContent=tracing?'Terminar trazado manual':'Trazar sobre el mapa';
- mapLayer.clearLayers();const routes=selectedMapTrip.data.rutas||[],points=selectedMapTrip.data.waypoints||[],activeRoute=routes[selectedRouteIndex],visiblePointIndices=['route-edit-pick-existing','route-edit-add-existing'].includes(mapCreateMode)?points.map((_,i)=>i):activeRoute?Array.from(new Set([...pointsForRoute(activeRoute,points),...(routeEdit?.mode==='edit'&&routeEdit.index===selectedRouteIndex?routeEdit.stops.map(p=>p.pointIndex).filter(Number.isInteger):[])])):points.map((_,i)=>i),visiblePoints=new Set(visiblePointIndices);
- routes.forEach((route,i)=>{const displayed=routeEdit?.mode==='edit'&&routeEdit.index===i?routeEdit:route;const {coords,straightFallback,manualTrace}=displayed;if(!hiddenRoutes.has(i)&&coords?.length>1)L.polyline(coords,{color:routeColor(i),weight:4,dashArray:straightFallback?'6 6':undefined}).bindTooltip(esc((route.nombre||'Tramo '+(i+1))+(manualTrace?' · Trazado manual':straightFallback?' · Línea recta':''))).addTo(mapLayer)});
+ const filter=$('routeTypeFilter').value;
+ const matchesType=(route,i)=>routeEdit?.index===i||filter==='all'||routeType(route.tipo)===filter;
+ mapLayer.clearLayers();const routes=selectedMapTrip.data.rutas||[],points=selectedMapTrip.data.waypoints||[],activeRoute=routes[selectedRouteIndex]&&matchesType(routes[selectedRouteIndex],selectedRouteIndex)?routes[selectedRouteIndex]:null,visiblePointIndices=['route-edit-pick-existing','route-edit-add-existing'].includes(mapCreateMode)?points.map((_,i)=>i):activeRoute?Array.from(new Set([...pointsForRoute(activeRoute,points),...(routeEdit?.mode==='edit'&&routeEdit.index===selectedRouteIndex?routeEdit.stops.map(p=>p.pointIndex).filter(Number.isInteger):[])])):points.map((_,i)=>i),visiblePoints=new Set(visiblePointIndices);
+ routes.forEach((route,i)=>{const displayed=routeEdit?.mode==='edit'&&routeEdit.index===i?routeEdit:route;const {coords,straightFallback,manualTrace}=displayed;if(matchesType(route,i)&&!hiddenRoutes.has(i)&&coords?.length>1)L.polyline(coords,{color:routeColor(i),weight:4,dashArray:straightFallback?'6 6':undefined}).bindTooltip(esc((route.nombre||'Tramo '+(i+1))+(manualTrace?' · Trazado manual':straightFallback?' · Línea recta':''))).addTo(mapLayer)});
  if(routeEdit?.mode==='edit'){for(const [i,stop] of routeEdit.stops.entries())L.circleMarker([stop.lat,stop.lon],{radius:7,color:'#242426',fillColor:'#fff',fillOpacity:1}).bindTooltip(i===0?'Origen':i===routeEdit.stops.length-1?'Destino':'Parada '+i).addTo(mapLayer)}
  for(const [pointIndex,p] of points.entries())if(visiblePoints.has(pointIndex)&&Number.isFinite(p.lat)&&Number.isFinite(p.lon)){
   const kind=waypointIconName(p),icon=L.divIcon({className:'waypoint-icon',html:kind==='autocaravana'?'<span aria-hidden="true">🚐<b class="parking-badge">P</b></span>':'<span aria-hidden="true">'+waypointIcons[kind]+'</span>',iconSize:[34,34],iconAnchor:[17,30]});
@@ -184,9 +192,10 @@ function drawMap(fit=true){
  $('mapInfo').textContent=routes.length+' tramos · '+points.length+' puntos.';
 
  $('routeList').innerHTML=routes.length?routes.map((route,i)=>{
+  if(!matchesType(route,i))return '';
   const selected=i===selectedRouteIndex,name=esc(route.nombre||'Tramo '+(i+1));
-  return '<div class="route-row"><div class="route-main"><label class="route-visibility"><input type="checkbox" data-route-visible="'+i+'" '+(hiddenRoutes.has(i)?'':'checked')+' aria-label="Mostrar '+name+' en el mapa"><span class="route-swatch" style="background:'+routeColor(i)+'"></span></label><button type="button" class="route-select" data-route-select="'+i+'" aria-expanded="'+selected+'">'+name+'<small class="route-metrics">'+routeMetrics(route.coords)+'</small></button></div>'+(selected&&owns(selectedMapTrip)?'<div class="route-actions"><button type="button" class="light" data-route-split="'+i+'">Dividir</button><button type="button" class="light" data-route-edit="'+i+'">Modificar ruta</button><button type="button" class="light" data-route-delete="'+i+'">Eliminar</button></div>':'')+'</div>';
- }).join(''):'<p class="route-empty">Todavía no hay tramos GPX añadidos.</p>';
+  return '<div class="route-row"><div class="route-main"><label class="route-visibility"><input type="checkbox" data-route-visible="'+i+'" '+(hiddenRoutes.has(i)?'':'checked')+' aria-label="Mostrar '+name+' en el mapa"><span class="route-swatch" style="background:'+routeColor(i)+'"></span></label><button type="button" class="route-select" data-route-select="'+i+'" aria-expanded="'+selected+'">'+name+'<small class="route-metrics">'+(routeTypes[routeType(route.tipo)]||'Sin clasificar')+' · '+routeMetrics(route.coords)+'</small></button></div>'+(selected&&owns(selectedMapTrip)?'<div class="route-actions"><button type="button" class="light" data-route-split="'+i+'">Dividir</button><button type="button" class="light" data-route-edit="'+i+'">Modificar ruta</button><button type="button" class="light" data-route-delete="'+i+'">Eliminar</button></div>':'')+'</div>';
+ }).join('')||'<p class="route-empty">No hay tramos de este tipo.</p>':'<p class="route-empty">Todavía no hay tramos añadidos.</p>';
 
  $('pointList').innerHTML=visiblePointIndices.length?'<ol class="waypoint-list">'+sortedWaypointEntries(points).filter(({i})=>visiblePoints.has(i)).map(({p,i})=>{
   const selected=i===selectedPointIndex,canEdit=owns(selectedMapTrip),name=esc(p.nombre||'Punto '+(i+1));
@@ -359,21 +368,21 @@ document.addEventListener('click',e=>{
  const trip=getSelected(),isEdit=b.dataset.routeEdit!==undefined,index=Number(isEdit?b.dataset.routeEdit:b.dataset.routeSplit),route=trip?.data.rutas?.[index];
  if(!owns(trip)||trip.id!==selectedMapTrip?.id||!route||!Array.isArray(route.coords)||route.coords.length<2)return;
  if(routeEdit&&!confirm('¿Descartar la edición del tramo que tienes abierta?'))return;
- cancelDraft();routeEdit={mode:isEdit?'edit':'split',tripId:trip.id,index,source:JSON.stringify(route),coords:route.coords.map(p=>[...p]),straightFallback:route.straightFallback,manualTrace:route.manualTrace,referenceCoords:route.coords.map(p=>[...p]),stops:isEdit?initialRouteStops(route,trip.data.waypoints||[]):[],target:null};hiddenRoutes.delete(index);$('routeEditPanel').hidden=false;$('routeEditSave').hidden=!isEdit;$('routeEditSave').disabled=false;$('routeEditCalculate').hidden=!isEdit;$('routeMapStatus').hidden=!isEdit;$('routeEditRoadSettings').hidden=!isEdit;$('routeEditStopControls').hidden=!isEdit;if(isEdit){$('routeEditName').value=route.nombre||'Tramo '+(index+1);routeEdit.originalStops=JSON.stringify(routeEdit.stops);restoreOrsKey();for(const [target,source] of [['routeEditLength','vehicleLength'],['routeEditWidth','vehicleWidth'],['routeEditHeight','vehicleHeight'],['routeEditWeight','vehicleWeight']])$(target).value=$(source).value;for(const [target,source] of [['routeEditAvoidTolls','avoidTolls'],['routeEditAvoidFerries','avoidFerries']])$(target).checked=$(source).checked}
+ cancelDraft();routeEdit={mode:isEdit?'edit':'split',tripId:trip.id,index,source:JSON.stringify(route),coords:route.coords.map(p=>[...p]),straightFallback:route.straightFallback,manualTrace:route.manualTrace,referenceCoords:route.coords.map(p=>[...p]),stops:isEdit?initialRouteStops(route,trip.data.waypoints||[]):[],target:null};hiddenRoutes.delete(index);$('routeEditPanel').hidden=false;$('routeEditSave').hidden=!isEdit;$('routeEditSave').disabled=false;$('routeEditCalculate').hidden=!isEdit;$('routeMapStatus').hidden=!isEdit;$('routeEditRoadSettings').hidden=!isEdit;$('routeEditStopControls').hidden=!isEdit;if(isEdit){$('routeEditType').value=routeType(route.tipo);$('routeEditName').value=route.nombre||'Tramo '+(index+1);routeEdit.originalStops=JSON.stringify(routeEdit.stops);restoreOrsKey();for(const [target,source] of [['routeEditLength','vehicleLength'],['routeEditWidth','vehicleWidth'],['routeEditHeight','vehicleHeight'],['routeEditWeight','vehicleWeight']])$(target).value=$(source).value;for(const [target,source] of [['routeEditAvoidTolls','avoidTolls'],['routeEditAvoidFerries','avoidFerries']])$(target).checked=$(source).checked}
  editRouteStatus(isEdit?'Añade o cambia los puntos en orden. Introduce la clave y la MMA y actualiza la ruta por carretera.':'Pulsa sobre el trazado del tramo para elegir el punto de división.');drawMap(false);
 });
 $('routeEditSave').onclick=async()=>{
  const trip=getSelected(),edit=routeEdit;if(routeEditBusy||!edit||edit.mode!=='edit'||!owns(trip)||trip.id!==edit.tripId||!trip.data.rutas?.[edit.index])return;
- const name=$('routeEditName').value.trim();if(!name){$('routeEditStatus').textContent='Escribe un nombre para el tramo.';$('routeEditName').focus();return}
+ const name=$('routeEditName').value.trim(),tipo=routeType($('routeEditType').value);if(!name){$('routeEditStatus').textContent='Escribe un nombre para el tramo.';$('routeEditName').focus();return}
  if(JSON.stringify(trip.data.rutas[edit.index])!==edit.source){$('routeEditStatus').textContent='El tramo ha cambiado. Cancela y vuelve a abrirlo para editarlo.';return}
- if(!edit.recalculated&&JSON.stringify(edit.stops)===edit.originalStops&&name!==(trip.data.rutas[edit.index].nombre||'Tramo '+(edit.index+1))){
+ if(!edit.recalculated&&JSON.stringify(edit.stops)===edit.originalStops&&(name!==(trip.data.rutas[edit.index].nombre||'Tramo '+(edit.index+1))||tipo!==routeType(trip.data.rutas[edit.index].tipo))){
   routeEditBusy=true;$('routeEditSave').disabled=true;
-  try{const routes=trip.data.rutas.map((r,i)=>i===edit.index?{...r,nombre:name}:r);await saveTravel(trip,{...trip.data,rutas:routes});routeEdit=null;$('routeEditPanel').hidden=true;$('routeMapStatus').hidden=true;selectedMapTrip=getSelected();drawMap(false);$('mapInfo').textContent+=' Nombre del tramo actualizado.'}
+  try{const routes=trip.data.rutas.map((r,i)=>i===edit.index?{...r,nombre:name,tipo}:r);await saveTravel(trip,{...trip.data,rutas:routes});routeEdit=null;$('routeEditPanel').hidden=true;$('routeMapStatus').hidden=true;selectedMapTrip=getSelected();drawMap(false);$('mapInfo').textContent+=' Datos del tramo actualizados.'}
   catch(error){$('routeEditStatus').textContent=error.message}finally{routeEditBusy=false;$('routeEditSave').disabled=false}return;
  }
  if(!edit.recalculated){if(confirm('¿Quieres actualizar este tramo por carretera antes de guardarlo? Pasará por los puntos indicados y el recorrido puede cambiar.'))await recalculateEditedSection(edit,null,[],null);if(routeEdit===edit)$('routeEditSave').disabled=false;return;}
  routeEditBusy=true;$('routeEditSave').disabled=true;
- try{const chosen=new Set(edit.stops.map(p=>p.pointIndex).filter(Number.isInteger)),points=(trip.data.waypoints||[]).map((p,i)=>chosen.has(i)&&!p.routePointId?{...p,routePointId:crypto.randomUUID()}:p),ids=[...chosen].map(i=>points[i]?.routePointId).filter(Boolean),routeStops=edit.stops.map(p=>({lat:p.lat,lon:p.lon,label:p.label,pointId:Number.isInteger(p.pointIndex)?points[p.pointIndex]?.routePointId||null:null})),routes=trip.data.rutas.map((r,i)=>i===edit.index?{...r,nombre:name,coords:edit.coords.map(p=>[...p]),straightFallback:edit.straightFallback,manualTrace:edit.manualTrace,waypointIds:ids,routeStops}:r);await saveTravel(trip,{...trip.data,waypoints:points,rutas:routes});mapCreateMode='';routeEdit=null;$('routeEditPanel').hidden=true;$('routeMapStatus').hidden=true;selectedMapTrip=getSelected();drawMap(false);$('mapInfo').textContent+=' Trazado actualizado.'}
+ try{const chosen=new Set(edit.stops.map(p=>p.pointIndex).filter(Number.isInteger)),points=(trip.data.waypoints||[]).map((p,i)=>chosen.has(i)&&!p.routePointId?{...p,routePointId:crypto.randomUUID()}:p),ids=[...chosen].map(i=>points[i]?.routePointId).filter(Boolean),routeStops=edit.stops.map(p=>({lat:p.lat,lon:p.lon,label:p.label,pointId:Number.isInteger(p.pointIndex)?points[p.pointIndex]?.routePointId||null:null})),routes=trip.data.rutas.map((r,i)=>i===edit.index?{...r,nombre:name,tipo,coords:edit.coords.map(p=>[...p]),straightFallback:edit.straightFallback,manualTrace:edit.manualTrace,waypointIds:ids,routeStops}:r);await saveTravel(trip,{...trip.data,waypoints:points,rutas:routes});mapCreateMode='';routeEdit=null;$('routeEditPanel').hidden=true;$('routeMapStatus').hidden=true;selectedMapTrip=getSelected();drawMap(false);$('mapInfo').textContent+=' Trazado actualizado.'}
  catch(error){$('routeEditStatus').textContent=error.message}finally{routeEditBusy=false;$('routeEditSave').disabled=false}
 };
 function splitGeometry(coords,click,map){
@@ -397,8 +406,47 @@ async function splitRouteAt(latlng){
 $('createWaypoint').onclick=()=>{if(!owns(getSelected()))return;if(routeEdit&&!confirm('¿Descartar la edición del tramo que tienes abierta?'))return;if(routeEdit){routeEdit=null;$('routeEditPanel').hidden=true;$('routeMapStatus').hidden=true;drawMap(false)}$('waypointMethod').showModal()};
 $('waypointMethodCancel').onclick=()=>$('waypointMethod').close();
 $('waypointFromMap').onclick=()=>{if(!owns(getSelected()))return;$('waypointMethod').close();cancelDraft();mapCreateMode='point';$('mapInfo').textContent='Pulsa en el mapa donde quieras crear el punto.'};
+function googlePoint(value){
+ const pair=/^\s*([+-]?\d+(?:\.\d+)?)\s*,\s*([+-]?\d+(?:\.\d+)?)\s*$/;
+ let match=value.match(pair),nombre='';
+ if(!match){
+  let url;
+  try{url=new URL(value)}catch{throw Error('Pega un enlace de Google Maps o las coordenadas en formato latitud, longitud.')}
+  const host=url.hostname;
+  if(url.protocol!=='https:'||url.username||url.password||!/^(?:(?:www|maps)\.)?google\.(?:com|es)$|^maps\.app\.goo\.gl$|^goo\.gl$/.test(host))throw Error('Introduce un enlace HTTPS de Google Maps.');
+  if(/\/maps\/dir(?:\/|$)/.test(url.pathname))throw Error('Abre el lugar en Google Maps y copia su enlace.');
+  for(const key of ['query','q','ll']){
+   match=(url.searchParams.get(key)||'').match(pair);
+   if(match)break;
+  }
+  match ||= url.pathname.match(/!3d([+-]?\d+(?:\.\d+)?)!4d([+-]?\d+(?:\.\d+)?)/);
+  if(!match)throw Error('Este enlace no incluye coordenadas del lugar. Mantén pulsado el punto en Google Maps y copia su latitud y longitud.');
+  const slug=url.pathname.match(/\/maps\/place\/([^/]+)/)?.[1];
+  if(slug)try{nombre=decodeURIComponent(slug.replace(/\+/g,' ')).slice(0,120)}catch{}
+ }
+ const lat=Number(match[1]),lon=Number(match[2]);
+ if(Math.abs(lat)>90||Math.abs(lon)>180)throw Error('Las coordenadas están fuera de rango.');
+ return {lat,lon,nombre};
+}
+$('waypointFromGoogle').onclick=()=>{
+ if(!owns(getSelected()))return;
+ $('waypointMethod').close();
+ $('googlePointForm').reset();
+ $('googlePointError').textContent='';
+ $('googlePointDialog').showModal();
+};
+$('googlePointCancel').onclick=()=>$('googlePointDialog').close();
+$('googlePointForm').onsubmit=e=>{
+ e.preventDefault();
+ try{
+  const point=googlePoint($('googlePointInput').value.trim());
+  $('googlePointDialog').close();
+  cancelDraft();
+  openWaypointEditor(point,null);
+ }catch(error){$('googlePointError').textContent=error.message}
+};
 $('waypointFromCoords').onclick=()=>{if(!owns(getSelected()))return;$('waypointMethod').close();cancelDraft();openWaypointEditor(null,null)};
-$('createRoute').onclick=()=>{if(!owns(getSelected()))return;if(routeEdit&&!confirm('¿Descartar la edición del tramo que tienes abierta?'))return;cancelDraft();if(routeEdit){routeEdit=null;$('routeEditPanel').hidden=true}mapCreateMode='route';$('routeCreator').hidden=false;restoreOrsKey();$('draftRouteName').value='';$('draftRouteMode').value='road';$('roadSettings').hidden=false;$('vehicleWeight').required=true;$('draftCalculate').hidden=false;refreshSavedStops();renderDraftStops();draftStatus('Selecciona el origen A en el mapa o en la lista.');drawMap(false);if($('mapPanel').classList.contains('map-expanded'))$('routeCreator').scrollIntoView({block:'start'});else $('mapInfo').textContent='Selecciona A y B en el mapa; los controles de ruta están debajo.'};
+$('createRoute').onclick=()=>{if(!owns(getSelected()))return;if(routeEdit&&!confirm('¿Descartar la edición del tramo que tienes abierta?'))return;cancelDraft();if(routeEdit){routeEdit=null;$('routeEditPanel').hidden=true}mapCreateMode='route';$('routeCreator').hidden=false;restoreOrsKey();$('draftRouteName').value='';$('draftRouteType').value='vehiculo';$('draftRouteMode').value='road';$('roadSettings').hidden=false;$('vehicleWeight').required=true;$('draftCalculate').hidden=false;refreshSavedStops();renderDraftStops();draftStatus('Selecciona el origen A en el mapa o en la lista.');drawMap(false);if($('mapPanel').classList.contains('map-expanded'))$('routeCreator').scrollIntoView({block:'start'});else $('mapInfo').textContent='Selecciona A y B en el mapa; los controles de ruta están debajo.'};
 $('draftRouteMode').onchange=()=>{calculatedRoute=null;requestSerial++;const road=$('draftRouteMode').value==='road';$('roadSettings').hidden=!road;$('vehicleWeight').required=road;$('draftCalculate').hidden=!road;draftStatus(road?'Selecciona origen, destino y paradas; después pulsa Crear ruta por carretera.':'El trazado manual une los puntos con líneas rectas.');drawMap(false)};
 $('draftUndo').onclick=()=>{if(!draftPoints.length)return;const i=draftPoints.length>2?draftPoints.length-2:draftPoints.length-1;draftPoints.splice(i,1);draftLabels.splice(i,1);calculatedRoute=null;requestSerial++;renderDraftStops();draftStatus(draftPoints.length+' puntos marcados.');drawMap(false)};
 $('draftCancel').onclick=()=>{cancelDraft();drawMap(false);$('mapInfo').textContent='Creación cancelada.'};
@@ -426,7 +474,7 @@ $('draftCalculate').onclick=async()=>{
 $('draftSave').onclick=async()=>{
  const trip=getSelected();if(!owns(trip)||mapCreateMode!=='route')return;const name=$('draftRouteName').value.trim();if(!name){draftStatus('Escribe un nombre para el tramo.');return}if(draftPoints.length<2){draftStatus('Marca al menos dos puntos.');return}
  const road=$('draftRouteMode').value==='road';if(road&&!calculatedRoute){draftStatus('Pulsa primero Crear ruta por carretera y después Guarda el tramo.');return}
- const route={nombre:name,coords:(road?calculatedRoute:draftPoints).map(p=>[...p])};
+ const route={nombre:name,tipo:routeType($('draftRouteType').value),coords:(road?calculatedRoute:draftPoints).map(p=>[...p])};
  $('draftSave').disabled=true;try{await saveTravel(trip,{...trip.data,rutas:[...(trip.data.rutas||[]),route]});cancelDraft();if(chosenId===trip.id){selectedMapTrip=getSelected();drawMap(false);$('mapInfo').textContent+=' Tramo guardado.'}}catch(e){draftStatus(e.message)}finally{$('draftSave').disabled=false}
 };
 
@@ -465,7 +513,7 @@ $('addSavedStop').onclick=()=>{const value=$('savedStopSelect').value;if(value==
 function openWaypointEditor(coords,index){
  const trip=getSelected();if(!owns(trip)||trip.id!==selectedMapTrip?.id)return;
  const point=index===null?null:(trip.data.waypoints||[])[index];if(index!==null&&!point)return;
- waypointDraft={tripId:trip.id,index,coords,source:point?JSON.stringify(point):null};$('waypointTitle').textContent=point?'Editar punto':'Crear punto';$('waypointName').value=point?.nombre||'';$('waypointLat').value=String(point?.lat??coords?.lat??'');$('waypointLon').value=String(point?.lon??coords?.lon??'');$('waypointDescription').value=point?.descripcion||'';$('waypointIcon').value=waypointIconName(point);$('waypointError').textContent='';$('waypointMove').hidden=!point;$('waypointDelete').hidden=!point;waypointDraft.initial=waypointFields();$('waypointEditor').showModal();$('waypointName').focus();
+ waypointDraft={tripId:trip.id,index,coords,source:point?JSON.stringify(point):null};$('waypointTitle').textContent=point?'Editar punto':'Crear punto';$('waypointName').value=point?.nombre||coords?.nombre||'';$('waypointLat').value=String(point?.lat??coords?.lat??'');$('waypointLon').value=String(point?.lon??coords?.lon??'');$('waypointDescription').value=point?.descripcion||'';$('waypointIcon').value=waypointIconName(point);$('waypointError').textContent='';$('waypointMove').hidden=!point;$('waypointDelete').hidden=!point;waypointDraft.initial=waypointFields();$('waypointEditor').showModal();$('waypointName').focus();
 }
 
 function waypointFields(){return JSON.stringify(['waypointName','waypointLat','waypointLon','waypointDescription','waypointIcon'].map(id=>$(id).value))}
@@ -553,12 +601,20 @@ async function kmzPoints(file){
  }
  return points;
 }
-$('importGpx').onclick=()=>$('gpxFile').click();
+$('importGpx').onclick=()=>{
+ $('gpxImportType').value='';
+ $('gpxImportDialog').showModal();
+};
+$('gpxImportCancel').onclick=()=>$('gpxImportDialog').close();
+$('gpxChooseFile').onclick=()=>{
+ $('gpxImportDialog').close();
+ $('gpxFile').click();
+};
 $('gpxFile').onchange=async e=>{
  try{
   const f=e.target.files[0],trip=getSelected();if(!f)return;if(!owns(trip)||trip.id!==selectedMapTrip?.id)throw Error('Solo el propietario puede importar archivos.');
   if(f.size>10*1024*1024)throw Error('El archivo supera 10 MB.');
-  const ext=f.name.toLowerCase().split('.').pop();let points=[],routes=[];
+  const ext=f.name.toLowerCase().split('.').pop(),tipo=routeType($('gpxImportType').value);let points=[],routes=[];
   if(ext==='kmz')points=await kmzPoints(f);
   else if(ext==='kml')points=parsePointKml(await f.text());
   else if(ext==='gpx'){
@@ -568,7 +624,7 @@ $('gpxFile').onchange=async e=>{
    let routeNodes=all.map(n=>Array.from(n.getElementsByTagNameNS('*','trkpt'))).concat(rte.map(n=>Array.from(n.getElementsByTagNameNS('*','rtept'))));
    let coords=routeNodes.map(nodes=>nodes.map(position).filter(Boolean)).filter(v=>v.length>1);
    points=Array.from(xml.getElementsByTagNameNS('*','wpt')).map(n=>{let c=position(n),name=n.getElementsByTagNameNS('*','name')[0]?.textContent?.trim()||'Punto';return c?{lat:c[0],lon:c[1],nombre:name.slice(0,120),descripcion:(n.getElementsByTagNameNS('*','desc')[0]?.textContent||'').trim().slice(0,500),icono:waypointIconName({icono:(n.getElementsByTagNameNS('*','sym')[0]?.textContent||'').trim()})}:null}).filter(Boolean);
-   let count=coords.reduce((n,v)=>n+v.length,0),step=Math.max(1,Math.ceil(count/4000));routes=coords.map((c,i)=>({nombre:f.name+' · '+(i+1),coords:c.filter((x,k)=>k%step===0||k===c.length-1)}));
+   let count=coords.reduce((n,v)=>n+v.length,0),step=Math.max(1,Math.ceil(count/4000));routes=coords.map((c,i)=>({nombre:f.name+' · '+(i+1),tipo,coords:c.filter((x,k)=>k%step===0||k===c.length-1)}));
   }else throw Error('Selecciona un archivo GPX, KML o KMZ.');
   if(!routes.length&&!points.length)throw Error(ext==='gpx'?'El archivo no contiene rutas ni puntos válidos.':'El archivo no contiene puntos de interés válidos.');
   if((trip.data.waypoints||[]).length+points.length>3000)throw Error('El viaje admite hasta 3000 puntos; el archivo no se ha importado.');
