@@ -57,7 +57,6 @@ begin
   (select distinct x->>'name' as n from jsonb_array_elements(profiles) x union select distinct x#>>'{}' from jsonb_array_elements(legacy) x) labels;
  if jsonb_array_length(names)>100 then raise exception 'Hay demasiados participantes y nombres anteriores. Revisa el listado.' using errcode='23514'; end if;
  resolved_data=p_data||jsonb_build_object('participantUsers',profiles,'legacyParticipants',legacy,'participantes',names);
- if octet_length(resolved_data::text)>450000 then raise exception 'El viaje supera el límite de datos. Reduce la foto o las rutas.' using errcode='23514'; end if;
  if previous.id is null then
   insert into public.au_ido_viajes_privados(id,owner_id,data) values(p_id,auth.uid(),resolved_data);
  else

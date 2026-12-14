@@ -2,7 +2,7 @@
 begin;
 create table if not exists public.au_ido_viajes_privados (
  id uuid primary key, owner_id uuid not null references auth.users(id),
- data jsonb not null check(jsonb_typeof(data)='object' and octet_length(data::text)<500000),
+ data jsonb not null check(jsonb_typeof(data)='object' and octet_length(data::text)<=3000000),
  updated_at timestamptz not null default now(), unique(id,owner_id)
 );
 create table if not exists public.au_ido_viajes_accesos (
