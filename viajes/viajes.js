@@ -125,7 +125,7 @@ function closeMapView(){const panel=$('mapPanel');if(!panel?.classList.contains(
 $('mapFullscreen').onclick=()=>{const panel=$('mapPanel');if(panel.classList.contains('map-expanded')){closeMapView();return}setExpandedMap(true);if(panel.requestFullscreen){try{const result=panel.requestFullscreen();if(result?.catch)result.catch(()=>{})}catch{}}};
 document.addEventListener('fullscreenchange',()=>{const panel=$('mapPanel');if(panel.classList.contains('map-expanded')&&!document.fullscreenElement)closeMapView()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('mapPanel').classList.contains('map-expanded')&&!$('waypointEditor').open&&!$('waypointMethod').open)closeMapView()});
-const waypointIcons={punto:'📍',autocaravana:'🚐 🅿️',camping:'🏕️',edificio:'🏛️',monumento:'🗿',restaurante:'🍴',ciudad:'🏙️',puerto:'⚓',tienda:'🛍️',naturaleza:'🌳'};
+const waypointIcons={punto:'📍',autocaravana:'🚐 🅿️',camping:'🏕️',edificio:'🏛️',monumento:'🗿',restaurante:'🍴',ciudad:'🏙️',puerto:'⚓',tienda:'🛍️',naturaleza:'🌳',area_ac_pago:'🚐💶',parking_solo_dia:'🅿️☀️',parque_natural:'🏞️'};
 const waypointIconName=p=>Object.prototype.hasOwnProperty.call(waypointIcons,p?.icono)?p.icono:'punto';
 const routeTypes={vehiculo:'🚐 Vehículo',pie:'🚶 A pie',senderismo:'🥾 Senderismo'};
 const routeType=value=>Object.hasOwn(routeTypes,value)?value:'';
@@ -179,7 +179,7 @@ function drawMap(fit=true){
  routes.forEach((route,i)=>{const displayed=routeEdit?.mode==='edit'&&routeEdit.index===i?routeEdit:route;const {coords,straightFallback,manualTrace}=displayed;if(matchesType(route,i)&&!hiddenRoutes.has(i)&&coords?.length>1)L.polyline(coords,{color:routeColor(i),weight:4,dashArray:straightFallback?'6 6':undefined}).bindTooltip(esc((route.nombre||'Tramo '+(i+1))+(manualTrace?' · Trazado manual':straightFallback?' · Línea recta':''))).addTo(mapLayer)});
  if(routeEdit?.mode==='edit'){for(const [i,stop] of routeEdit.stops.entries())L.circleMarker([stop.lat,stop.lon],{radius:7,color:'#242426',fillColor:'#fff',fillOpacity:1}).bindTooltip(i===0?'Origen':i===routeEdit.stops.length-1?'Destino':'Parada '+i).addTo(mapLayer)}
  for(const [pointIndex,p] of points.entries())if(visiblePoints.has(pointIndex)&&Number.isFinite(p.lat)&&Number.isFinite(p.lon)){
-  const kind=waypointIconName(p),icon=L.divIcon({className:'waypoint-icon',html:kind==='autocaravana'?'<span aria-hidden="true">🚐<b class="parking-badge">P</b></span>':'<span aria-hidden="true">'+waypointIcons[kind]+'</span>',iconSize:[34,34],iconAnchor:[17,30]});
+  const kind=waypointIconName(p),icon=L.divIcon({className:'waypoint-icon',html:kind==='autocaravana'?'<span aria-hidden="true">🚐<b class="parking-badge">P</b></span>':'<span aria-hidden="true">'+waypointIcons[kind]+'</span>',iconSize:[kind==='area_ac_pago'||kind==='parking_solo_dia'?48:34,34],iconAnchor:[kind==='area_ac_pago'||kind==='parking_solo_dia'?24:17,30]});
   let popupTimer=null;const tripId=selectedMapTrip.id;
   L.marker([p.lat,p.lon],{icon,title:p.nombre,bubblingMouseEvents:false}).on('click',e=>{
    if(mapCreateMode==='route'){L.DomEvent.stopPropagation(e);addDraftStop([p.lat,p.lon],p.nombre);return}
