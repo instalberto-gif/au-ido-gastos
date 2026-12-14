@@ -6,7 +6,7 @@ import {myMapsLinks,myMapsId} from '../lib/my-maps.mjs';
 import * as auth from '../store.js';
 import {registeredPeople,selectedParticipantIds,legacyParticipantNames,preparePrivateImport} from '../lib/travel-people.mjs';
 import {downloadJson} from '../lib/backup.mjs';
-import {makeTravelBackup,validateTravelBackup,travelRestoreRows,validateTravelData,oneDriveFolderUrl} from '../lib/travel-backup.mjs';
+import {makeTravelBackup,validateTravelBackup,travelRestoreRows,validateTravelData,oneDriveFolderUrl} from '../lib/travel-backup.mjs?v=20261214-2mb';
 import {validTravelId} from '../lib/travel-links.mjs';
 import {duration,plannedPeriods,availability,parseBudget,safeCover,costSummary} from '../lib/travel-hub.mjs';
 const $=id=>document.getElementById(id),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -635,7 +635,6 @@ $('gpxFile').onchange=async e=>{
   if((trip.data.waypoints||[]).length+points.length>3000)throw Error('El viaje admite hasta 3000 puntos; el archivo no se ha importado.');
   if(getSelected()?.id!==trip.id||selectedMapTrip?.id!==trip.id)throw Error('Has cambiado de viaje. Vuelve a seleccionar el archivo.');
   const updated={...trip.data,rutas:[...(trip.data.rutas||[]),...routes],waypoints:[...(trip.data.waypoints||[]),...points]};
-  if(new TextEncoder().encode(JSON.stringify(updated)).length>450000)throw Error('Este viaje ha alcanzado el límite de información. Usa archivos más pequeños.');
   await saveTravel(trip,updated);if(chosenId===trip.id){selectedMapTrip=getSelected();drawMap();$('mapInfo').textContent+=' Importados: '+points.length+' puntos y '+routes.length+' tramos.'}
  }catch(x){$('mapInfo').textContent=x.message}finally{e.target.value=''}
 };
