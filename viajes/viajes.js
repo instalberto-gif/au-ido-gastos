@@ -125,7 +125,7 @@ function closeMapView(){const panel=$('mapPanel');if(!panel?.classList.contains(
 $('mapFullscreen').onclick=()=>{const panel=$('mapPanel');if(panel.classList.contains('map-expanded')){closeMapView();return}setExpandedMap(true);if(panel.requestFullscreen){try{const result=panel.requestFullscreen();if(result?.catch)result.catch(()=>{})}catch{}}};
 document.addEventListener('fullscreenchange',()=>{const panel=$('mapPanel');if(panel.classList.contains('map-expanded')&&!document.fullscreenElement)closeMapView()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('mapPanel').classList.contains('map-expanded')&&!$('waypointEditor').open&&!$('waypointMethod').open)closeMapView()});
-const waypointIcons={punto:'📍',autocaravana:'🚐 🅿️',camping:'🏕️',edificio:'🏛️',monumento:'🗿',restaurante:'🍴',ciudad:'🏙️',puerto:'⚓',tienda:'🛍️',naturaleza:'🌳',area_ac_pago:'🚐💶',parking_solo_dia:'🅿️☀️',parque_natural:'🏞️'};
+const waypointIcons={punto:'📍',autocaravana:'🚐 🅿️',camping:'🏕️',edificio:'🏛️',monumento:'🗿',restaurante:'🍴',ciudad:'🏙️',puerto:'⚓',tienda:'🛍️',naturaleza:'🌳',area_ac_pago:'🚐 €',parking_solo_dia:'🅿️☀️',parque_natural:'🏞️'};
 const waypointIconName=p=>Object.prototype.hasOwnProperty.call(waypointIcons,p?.icono)?p.icono:'punto';
 const routeTypes={vehiculo:'🚐 Vehículo',pie:'🚶 A pie',senderismo:'🥾 Senderismo'};
 const routeType=value=>Object.hasOwn(routeTypes,value)?value:'';
