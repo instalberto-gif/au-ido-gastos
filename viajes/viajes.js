@@ -322,15 +322,20 @@ async function recalculateEditedSection(edit,index,indices,newPoint){
   if(routeEdit!==edit)return;
   edit.coords=part;edit.manualTrace=false;edit.straightFallback=false;edit.recalculated=true;
   editRouteStatus('Tramo completo recalculado por carretera. Revisa el recorrido y pulsa Guardar trazado. Las restricciones pueden estar incompletas.');
- }catch{
+ }catch(error){
   if(routeEdit!==edit)return;
+  const detail=error?.message||'No se ha podido conectar con el planificador.';
   if(edit.manualTrace){
    edit.recalculated=true;
-   editRouteStatus('No se ha podido calcular por carretera. Puedes guardar tu trazado manual.');
+   editRouteStatus('Puedes guardar tu trazado manual. '+detail);
+   return;
+  }
+  if(JSON.stringify(edit.stops)===edit.originalStops){
+   editRouteStatus('Se conserva el trazado anterior. '+detail);
    return;
   }
   edit.coords=stops;edit.straightFallback=true;edit.recalculated=true;
-  editRouteStatus('No se ha podido calcular por carretera. Se han unido las paradas con líneas rectas. Revisa el mapa y pulsa Guardar trazado.');
+  editRouteStatus('Las paradas modificadas se han unido con líneas rectas. Revisa el mapa antes de guardar. '+detail);
  }
  finally{routeEditBusy=false;$('routeEditSave').disabled=false;$('routeEditCalculate').disabled=false;if(routeEdit===edit)drawMap(false)}
 }
