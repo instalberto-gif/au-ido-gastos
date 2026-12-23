@@ -1,5 +1,5 @@
 import {mountAreas} from './areas.mjs?v=20261206-1';
-import {mountPlaces} from './lugares.mjs?v=20261223-planificar1';
+import {mountPlaces} from './lugares.mjs?v=20261223-puntos-viajes1';
 import {mountDiary} from './diario.mjs?v=20261210-tramos1';
 import {mountRestaurants} from './restaurantes.mjs?v=20261201-1';
 import {myMapsLinks,myMapsId} from '../lib/my-maps.mjs';
