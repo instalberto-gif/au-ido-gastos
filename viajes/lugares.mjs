@@ -19,6 +19,26 @@ export function mountPlaces({api,account,rows,getTrip,owns,saveTravel,kmzPoints,
   renderPlanner();
  }
  const placesDialog=$('places-dialog');
+ const placesSidebar=$('places-sidebar'),placesMenuButton=$('places-toggle-menu'),placesFullscreen=$('places-fullscreen');
+ function resizePlacesMap(){requestAnimationFrame(()=>placesMap?.invalidateSize())}
+ function setPlacesExpanded(expanded){
+  placesDialog.classList.toggle('places-expanded',expanded);
+  placesFullscreen.setAttribute('aria-pressed',String(expanded));
+  placesFullscreen.textContent=expanded?'Salir de pantalla completa':'Pantalla completa';
+  resizePlacesMap();
+ }
+ placesFullscreen.onclick=()=>setPlacesExpanded(!placesDialog.classList.contains('places-expanded'));
+ placesMenuButton.onclick=()=>{
+  placesSidebar.hidden=!placesSidebar.hidden;
+  placesMenuButton.setAttribute('aria-expanded',String(!placesSidebar.hidden));
+  placesMenuButton.textContent=placesSidebar.hidden?'Mostrar panel':'Ocultar panel';
+  resizePlacesMap();
+ };
+ placesDialog.addEventListener('cancel',e=>{
+  if(!placesDialog.classList.contains('places-expanded'))return;
+  e.preventDefault();
+  setPlacesExpanded(false);
+ });
  let placesMap=null,placesLayer=null;
  const placesMarkers=new Map();
  function placeVisitLabel(place){
@@ -229,6 +249,7 @@ export function mountPlaces({api,account,rows,getTrip,owns,saveTravel,kmzPoints,
  };
  placesDialog.addEventListener('close',()=>{
   if(placesDialog.open)return;
+  setPlacesExpanded(false);
   placesMap?.remove();
   placesMap=null;
   placesLayer=null;
