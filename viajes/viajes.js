@@ -1,5 +1,5 @@
 import {mountAreas} from './areas.mjs?v=20261206-1';
-import {mountPlaces} from './lugares.mjs?v=20261223-capa-lugares1';
+import {mountPlaces} from './lugares.mjs?v=20261224-nuevo-lugar1';
 import {mountDiary} from './diario.mjs?v=20261210-tramos1';
 import {mountRestaurants} from './restaurantes.mjs?v=20261201-1';
 import {myMapsLinks,myMapsId} from '../lib/my-maps.mjs';
@@ -413,9 +413,16 @@ async function splitRouteAt(latlng){
  catch(error){$('routeEditStatus').textContent=error.message}finally{routeEditBusy=false}
 }
 
-$('createWaypoint').onclick=()=>{if(!owns(getSelected()))return;if(routeEdit&&!confirm('¿Descartar la edición del tramo que tienes abierta?'))return;if(routeEdit){routeEdit=null;$('routeEditPanel').hidden=true;$('routeMapStatus').hidden=true;drawMap(false)}$('waypointMethod').showModal()};
+$('createWaypoint').onclick=()=>{if(!owns(getSelected()))return;if(routeEdit&&!confirm('¿Descartar la edición del tramo que tienes abierta?'))return;if(routeEdit){routeEdit=null;$('routeEditPanel').hidden=true;$('routeMapStatus').hidden=true;drawMap(false)}$('waypointMethod').dataset.destination='trip';$('waypointMethodError').textContent='';$('waypointMethod').showModal()};
 $('waypointMethodCancel').onclick=()=>$('waypointMethod').close();
-$('waypointFromMap').onclick=()=>{if(!owns(getSelected()))return;$('waypointMethod').close();cancelDraft();mapCreateMode='point';$('mapInfo').textContent='Pulsa en el mapa donde quieras crear el punto.'};
+$('waypointFromMap').onclick=()=>{
+ if($('waypointMethod').dataset.destination==='library'){
+  if(!window.L){$('waypointMethodError').textContent='No se ha podido cargar el mapa. Puedes introducir las coordenadas.';return}
+  $('waypointMethod').close();
+  placesPanel.pickPlaceOnMap();
+  return;
+ }
+ if(!owns(getSelected()))return;$('waypointMethod').close();cancelDraft();mapCreateMode='point';$('mapInfo').textContent='Pulsa en el mapa donde quieras crear el punto.'};
 function googlePoint(value){
  const pair=/^\s*([+-]?\d+(?:\.\d+)?)\s*,\s*([+-]?\d+(?:\.\d+)?)\s*$/;
  let match=value.match(pair),nombre='';
@@ -439,7 +446,9 @@ function googlePoint(value){
  return {lat,lon,nombre};
 }
 $('waypointFromGoogle').onclick=()=>{
- if(!owns(getSelected()))return;
+ const destination=$('waypointMethod').dataset.destination;
+ if(destination!=='library'&&!owns(getSelected()))return;
+ $('googlePointDialog').dataset.destination=destination;
  $('waypointMethod').close();
  $('googlePointForm').reset();
  $('googlePointError').textContent='';
@@ -451,11 +460,18 @@ $('googlePointForm').onsubmit=e=>{
  try{
   const point=googlePoint($('googlePointInput').value.trim());
   $('googlePointDialog').close();
+  if($('googlePointDialog').dataset.destination==='library'){placesPanel.openPlaceEditor(point);return}
   cancelDraft();
   openWaypointEditor(point,null);
  }catch(error){$('googlePointError').textContent=error.message}
 };
-$('waypointFromCoords').onclick=()=>{if(!owns(getSelected()))return;$('waypointMethod').close();cancelDraft();openWaypointEditor(null,null)};
+$('waypointFromCoords').onclick=()=>{
+ if($('waypointMethod').dataset.destination==='library'){
+  $('waypointMethod').close();
+  placesPanel.openPlaceEditor(null);
+  return;
+ }
+ if(!owns(getSelected()))return;$('waypointMethod').close();cancelDraft();openWaypointEditor(null,null)};
 $('createRoute').onclick=()=>{if(!owns(getSelected()))return;if(routeEdit&&!confirm('¿Descartar la edición del tramo que tienes abierta?'))return;cancelDraft();if(routeEdit){routeEdit=null;$('routeEditPanel').hidden=true}mapCreateMode='route';$('routeCreator').hidden=false;restoreOrsKey();$('draftRouteName').value='';$('draftRouteType').value='vehiculo';$('draftRouteMode').value='road';$('roadSettings').hidden=false;$('vehicleWeight').required=true;$('draftCalculate').hidden=false;refreshSavedStops();renderDraftStops();draftStatus('Selecciona el origen A en el mapa o en la lista.');drawMap(false);if($('mapPanel').classList.contains('map-expanded'))$('routeCreator').scrollIntoView({block:'start'});else $('mapInfo').textContent='Selecciona A y B en el mapa; los controles de ruta están debajo.'};
 $('draftRouteMode').onchange=()=>{calculatedRoute=null;requestSerial++;const road=$('draftRouteMode').value==='road';$('roadSettings').hidden=!road;$('vehicleWeight').required=road;$('draftCalculate').hidden=!road;draftStatus(road?'Selecciona origen, destino y paradas; después pulsa Crear ruta por carretera.':'El trazado manual une los puntos con líneas rectas.');drawMap(false)};
 $('draftUndo').onclick=()=>{if(!draftPoints.length)return;const i=draftPoints.length>2?draftPoints.length-2:draftPoints.length-1;draftPoints.splice(i,1);draftLabels.splice(i,1);calculatedRoute=null;requestSerial++;renderDraftStops();draftStatus(draftPoints.length+' puntos marcados.');drawMap(false)};
@@ -648,7 +664,7 @@ $('restore').onclick=()=>$('restoreFile').click();
 $('restoreFile').onchange=async e=>{const file=e.target.files[0];if(!file)return;try{if(file.size>20*1024*1024)throw Error('La copia supera 20 MB.');let value=JSON.parse(await file.text());if(value.format==='au-ido-backup-v1')value=value.viajes;validateTravelBackup(value);const newRows=travelRestoreRows(value,rows,userId(),()=>crypto.randomUUID());if(!newRows.length){msg('Todos los viajes de esta copia ya están presentes.');return}if(!confirm('Se recuperarán '+newRows.length+' viajes como privados en tu cuenta. No se sobrescriben los actuales ni se recuperan permisos. ¿Continuar?'))return;let restored=0;try{for(const record of newRows){await api('au_ido_viajes_privados',{method:'POST',body:JSON.stringify(record)});restored++}}catch(error){throw Error('Se recuperaron '+restored+' de '+newRows.length+' viajes. '+error.message+' Puedes volver a importar para continuar sin duplicados.')}await load();msg(restored+' viajes recuperados como privados. Revisa sus datos antes de compartirlos.')}catch(error){await load();msg(error.message)}finally{e.target.value=''}};
 
 mountAreas({rows:()=>rows,owns,saveTravel,onTripChanged:()=>{if(chosenId){selectedMapTrip=getSelected();drawMap(false)}}});
-const placesPanel=mountPlaces({api,account:()=>account,rows:()=>rows,getTrip:getSelected,owns,saveTravel,kmzPoints,parsePointKml,getMap:()=>travelMap,waypointIcons,onTripChanged:()=>{if(chosenId){selectedMapTrip=getSelected();drawMap(false)}}});
+const placesPanel=mountPlaces({api,account:()=>account,rows:()=>rows,getTrip:getSelected,owns,saveTravel,kmzPoints,parsePointKml,getMap:()=>travelMap,streetMapTiles,waypointIcons,onTripChanged:()=>{if(chosenId){selectedMapTrip=getSelected();drawMap(false)}}});
 const diary=mountDiary({getTrip:getSelected,owns,saveTravel,streetMapTiles,routeColor});
 const restaurants=mountRestaurants({rows:()=>rows,getTrip:getSelected,owns,saveTravel,getExpenses:()=>extra.expenses,refreshExpenses:loadDetailData,openTrip:async id=>{try{await openDetail(id);setTab('restaurantes')}catch(e){msg(e.message)}}});
 load();
