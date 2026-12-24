@@ -18,14 +18,48 @@ export function mountPlaces({api,account,rows,getTrip,owns,saveTravel,kmzPoints,
   render();
   renderPlanner();
  }
+ const placesDialog=$('places-dialog');
+ let placesMap=null,placesLayer=null;
+ const placesMarkers=new Map();
+ function placeVisitLabel(place){
+  if(!place.visitado)return 'Pendiente';
+  return 'Visitado'+(place.fecha_visita?' · '+esc(place.fecha_visita):'');
+ }
+ function placeMarker(place,layer,content){
+  const icon=waypointIcons[place.icono]||waypointIcons[placeIcon(place.categoria)];
+  const mark=place.visitado?'✓':'○';
+  return L.marker([place.lat,place.lon],{title:place.nombre,alt:place.nombre,zIndexOffset:1000,icon:L.divIcon({
+   className:'',iconSize:[44,26],iconAnchor:[22,13],
+   html:'<span style="display:inline-block;background:white;color:#1c242c;border:1px solid #485563;border-radius:12px;padding:3px 5px;white-space:nowrap">'+icon+' '+mark+'</span>'
+  })}).bindPopup(content).addTo(layer);
+ }
  function render(){
-  const q=$('places-search').value.trim().toLocaleLowerCase('es'),category=$('places-filter-category').value,visited=$('places-filter-visited').value;
-  const categories=[...new Set(places.map(p=>p.categoria).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'es'));
-  $('places-filter-category').innerHTML='<option value="">Todas las categorías</option>'+categories.map(c=>'<option value="'+esc(c)+'">'+esc(c)+'</option>').join('');
-  $('places-filter-category').value=categories.includes(category)?category:'';
-  const list=places.filter(p=>(!q||[p.nombre,p.categoria,p.descripcion].join(' ').toLocaleLowerCase('es').includes(q))&&(!category||p.categoria===category)&&(!visited||(visited==='si')===p.visitado));
-  $('places-count').textContent=list.length+' de '+places.length+' lugares';
-  $('places-list').innerHTML=list.length?list.map(p=>'<article class="panel"><label><input type="checkbox" data-place-select="'+p.id+'"> Seleccionar</label><h3>'+esc(p.nombre)+'</h3><p>'+esc(p.categoria||'Otro')+' · '+(p.visitado?'Visitado'+(p.fecha_visita?' · '+esc(p.fecha_visita):''):'Pendiente')+'</p><p>'+esc(p.descripcion||'')+'</p><p>Viajes relacionados: '+esc(rows().filter(t=>(t.data.waypoints||[]).some(w=>w.placeId===p.id)).map(t=>t.data.nombre).join(', ')||'Ninguno')+'</p><p><a target="_blank" rel="noopener noreferrer" href="https://www.openstreetmap.org/?mlat='+encodeURIComponent(p.lat)+'&amp;mlon='+encodeURIComponent(p.lon)+'#map=15/'+encodeURIComponent(p.lat)+'/'+encodeURIComponent(p.lon)+'">Ver en el mapa ↗</a></p><div class="toolbar"><button type="button" class="light" data-place-edit="'+p.id+'">Editar</button><button type="button" class="light" data-place-add="'+p.id+'">Añadir a un viaje</button><button type="button" class="light" data-place-delete="'+p.id+'">Eliminar</button></div></article>').join(''):'<p>No hay lugares que mostrar.</p>';
+  if(!placesDialog.open)return;
+  const available=plannerPlaces(),search=$('places-search').value.trim().toLocaleLowerCase('es'),visited=$('places-filter-visited').value;
+  const categoryField=$('places-filter-category'),category=categoryField.value;
+  const categories=[...new Set(available.map(p=>p.categoria).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'es'));
+  categoryField.innerHTML='<option value="">Todas las categorías</option>'+categories.map(c=>'<option value="'+esc(c)+'">'+esc(c)+'</option>').join('');
+  categoryField.value=categories.includes(category)?category:'';
+  const list=available.filter(p=>(!search||[p.nombre,p.categoria,p.descripcion].join(' ').toLocaleLowerCase('es').includes(search))&&(!categoryField.value||p.categoria===categoryField.value)&&(!visited||(visited==='si')===!!p.visitado));
+  $('places-count').textContent=list.length+' de '+available.length+' lugares';
+  placesLayer?.clearLayers();
+  placesMarkers.clear();
+  $('places-list').innerHTML=list.map(p=>{
+   const id=esc(key(p)),name=esc(p.nombre);
+   const related=p.sourceTrip||(p.id?rows().filter(t=>(t.data.waypoints||[]).some(w=>w.placeId===p.id)).map(t=>t.data.nombre).join(', '):'');
+   const detail='<strong>'+name+'</strong><p>'+esc(p.categoria||'Otro')+' · '+placeVisitLabel(p)+'</p>'+
+    (related?'<p>Viajes relacionados: '+esc(related)+'</p>':'')+(p.descripcion?'<p>'+esc(p.descripcion)+'</p>':'');
+   const actions='<button type="button" class="light" data-place-edit="'+id+'">'+(p.id?'Editar':'Guardar en la colección')+'</button> '+
+    '<button type="button" class="light" data-place-add="'+id+'">Añadir a un viaje</button>';
+   if(placesLayer&&Number.isFinite(p.lat)&&Number.isFinite(p.lon)){
+    placesMarkers.set(key(p),placeMarker(p,placesLayer,detail+'<div class="toolbar">'+actions+'</div>'));
+   }
+   const center=placesMarkers.has(key(p))?'<button type="button" class="light" data-place-center="'+id+'">Ver en el mapa</button> ':'';
+   const remove=p.id?'<button type="button" class="light" data-place-delete="'+id+'">Eliminar</button>':'';
+   return '<article class="panel"><label><input type="checkbox" data-place-select="'+id+'"> Seleccionar</label>'+detail+
+    '<div class="toolbar">'+center+actions+' '+remove+'</div></article>';
+  }).join('')||'<p>No hay lugares que mostrar.</p>';
+  if(placesMarkers.size)placesMap.fitBounds(Array.from(placesMarkers.values(),marker=>marker.getLatLng()),{padding:[24,24],maxZoom:15});
  }
 
  function placeIcon(category){
@@ -92,11 +126,7 @@ export function mountPlaces({api,account,rows,getTrip,owns,saveTravel,kmzPoints,
    const visit=p.visitado?'Visitado'+(p.fecha_visita?' · '+esc(p.fecha_visita):''):'Pendiente';
    const toggle=added?'<small>Ya está en el viaje</small>':'<button type="button" class="light" data-plan-toggle="'+id+'" aria-pressed="'+selectedPlaces.has(selectionKey)+'">'+(selectedPlaces.has(selectionKey)?'Quitar de la selección':'Seleccionar para el viaje')+'</button>';
    const detail='<strong>'+name+'</strong><p>'+esc(p.categoria||'Otro')+' · '+visit+'</p>'+(p.sourceTrip?'<small>'+esc(p.sourceTrip)+'</small>':'')+(p.descripcion?'<p>'+esc(p.descripcion)+'</p>':'')+toggle+' <button type="button" class="light" data-plan-visit="'+id+'">'+(p.visitado?'Editar visita':'Marcar como visitado')+'</button>';
-   if(plannerMarkers&&Number.isFinite(p.lat)&&Number.isFinite(p.lon)){
-    const pos=[p.lat,p.lon];
-    L.marker(pos,{title:p.nombre,alt:p.nombre,zIndexOffset:1000,icon:L.divIcon({className:'',iconSize:[44,26],iconAnchor:[22,13],html:'<span style="display:inline-block;background:white;color:#1c242c;border:1px solid #485563;border-radius:12px;padding:3px 5px;white-space:nowrap">'+icon+' '+mark+'</span>'})})
-     .bindPopup(detail).addTo(plannerMarkers);
-   }
+   if(plannerMarkers&&Number.isFinite(p.lat)&&Number.isFinite(p.lon))placeMarker(p,plannerMarkers,detail);
    return '<details><summary>'+icon+' '+mark+' '+name+(selectedPlaces.has(selectionKey)?' · Seleccionado':'')+'</summary>'+detail+'</details>';
   }).join('')||'<p>No hay lugares que coincidan con los filtros.</p>';
  }
@@ -184,7 +214,26 @@ export function mountPlaces({api,account,rows,getTrip,owns,saveTravel,kmzPoints,
   if(editing)await api('au_ido_lugares?id=eq.'+encodeURIComponent(editing),{method:'PATCH',body:JSON.stringify({...p,updated_at:new Date().toISOString()})});
   else await api('au_ido_lugares',{method:'POST',body:JSON.stringify(p)});
  }
- $('places-open').onclick=async()=>{try{error('');$('places-dialog').showModal();await reload()}catch(e){error(e)}};
+ $('places-open').onclick=async()=>{
+  if(placesDialog.open)return;
+  error('');
+  placesDialog.showModal();
+  $('places-map').hidden=!window.L;
+  if(window.L){
+   placesMap=L.map('places-map').setView([40,-3],5);
+   streetMapTiles().addTo(placesMap);
+   placesLayer=L.layerGroup().addTo(placesMap);
+  }
+  render();
+  try{await reload()}catch(e){error(e)}
+ };
+ placesDialog.addEventListener('close',()=>{
+  if(placesDialog.open)return;
+  placesMap?.remove();
+  placesMap=null;
+  placesLayer=null;
+  placesMarkers.clear();
+ });
  $('places-close').onclick=()=>$('places-dialog').close();
  for(const id of ['places-search','places-filter-category','places-filter-visited'])$(id).addEventListener('input',render);
  const pickMapDialog=$('place-pick-map');
@@ -220,14 +269,32 @@ export function mountPlaces({api,account,rows,getTrip,owns,saveTravel,kmzPoints,
   await savePlace({nombre:f.elements.nombre.value.trim(),categoria:f.elements.categoria.value.trim()||'Otro',descripcion:f.elements.descripcion.value.trim(),lat,lon,visitado,fecha_visita:visitado&&f.elements.fecha_visita.value||null});
   $('place-editor').close();await reload();error('Lugar guardado.');
  }catch(x){$('place-error').textContent=x.message}};
- $('places-list').onclick=async e=>{let b=e.target.closest('button');if(!b)return;let id=b.dataset.placeEdit||b.dataset.placeAdd||b.dataset.placeDelete,p=places.find(x=>x.id===id);if(!p)return;
+ placesDialog.addEventListener('click',async e=>{
+  const button=e.target.closest('[data-place-edit],[data-place-add],[data-place-delete],[data-place-center]');
+  if(!button)return;
+  const selection=button.dataset.placeEdit||button.dataset.placeAdd||button.dataset.placeDelete||button.dataset.placeCenter;
+  const place=plannerPlaces().find(p=>key(p)===selection);
+  if(!place)return;
   try{
-   if(b.dataset.placeEdit){editor(p);return}
-   if(b.dataset.placeDelete){if(!confirm('¿Eliminar este lugar de tu colección? Los puntos de los viajes no se eliminarán.'))return;await api('au_ido_lugares?id=eq.'+encodeURIComponent(id),{method:'DELETE'});await reload();error('Lugar eliminado.');return}
-   const trips=rows().filter(owns);if(!trips.length)throw Error('Necesitas un viaje propio para añadir este lugar.');
-   $('place-trip').innerHTML=trips.map(t=>'<option value="'+esc(t.id)+'">'+esc(t.data.nombre)+'</option>').join('');tripSelection=[id];$('place-trip-error').textContent='';$('place-trip-dialog').showModal();
+   if(button.dataset.placeCenter){
+    const marker=placesMarkers.get(selection);
+    if(marker){placesMap.setView(marker.getLatLng(),Math.max(14,placesMap.getZoom()));marker.openPopup();$('places-map').scrollIntoView({block:'nearest'})}
+    return;
+   }
+   if(button.dataset.placeEdit){editor(place);return}
+   if(button.dataset.placeDelete){
+    if(!place.id||!confirm('¿Eliminar este lugar de tu colección? Los puntos de los viajes no se eliminarán.'))return;
+    await api('au_ido_lugares?id=eq.'+encodeURIComponent(place.id),{method:'DELETE'});
+    await reload();error('Lugar eliminado.');return;
+   }
+   const trips=rows().filter(owns);
+   if(!trips.length)throw Error('Necesitas un viaje propio para añadir este lugar.');
+   $('place-trip').innerHTML=trips.map(t=>'<option value="'+esc(t.id)+'">'+esc(t.data.nombre)+'</option>').join('');
+   tripSelection=[selection];
+   $('place-trip-error').textContent='';
+   $('place-trip-dialog').showModal();
   }catch(x){error(x)}
- };
+ });
  $('place-trip-cancel').onclick=()=>$('place-trip-dialog').close();
  $('place-add-selected').onclick=()=>{try{
   const ids=Array.from($('places-list').querySelectorAll('[data-place-select]:checked')).map(x=>x.dataset.placeSelect);
@@ -238,7 +305,7 @@ export function mountPlaces({api,account,rows,getTrip,owns,saveTravel,kmzPoints,
  }catch(x){error(x)}};
  $('place-trip-add').onclick=async()=>{try{
   const trip=rows().find(x=>x.id===$('place-trip').value);if(!owns(trip))throw Error('Selecciona un viaje propio.');
-  const count=await addPlacesToTrip(trip,places.filter(place=>tripSelection.includes(place.id)));
+  const count=await addPlacesToTrip(trip,plannerPlaces().filter(place=>tripSelection.includes(key(place))));
   $('place-trip-dialog').close();error(count+' lugar(es) añadido(s) al viaje. Puedes incorporarlos a un tramo desde el mapa.');await reload();
  }catch(x){$('place-trip-error').textContent=x.message}};
  $('place-import').onclick=()=>$('place-file').click();
