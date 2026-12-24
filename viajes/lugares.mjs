@@ -4,6 +4,9 @@ const $=id=>document.getElementById(id);
 export function mountPlaces({api,account,rows,getTrip,owns,saveTravel,kmzPoints,parsePointKml,getMap,streetMapTiles,waypointIcons,onTripChanged}){
  let places=[],pending=[],editing=null,tripSelection=[];
  const planner=$('place-planner');
+ const waypointCategories=new Map(Array.from($('waypointIcon').options,option=>[
+  option.value,option.textContent.replace(/^[^\p{L}]+/u,'').trim()
+ ]));
  const selectedPlaces=new Set();
  let planningTripId=null,plannerMap=null,plannerMarkers=null,plannerBusy=false;
  const error=e=>$('places-status').textContent=typeof e==='string'?e:e.message;
@@ -26,6 +29,7 @@ export function mountPlaces({api,account,rows,getTrip,owns,saveTravel,kmzPoints,
  }
 
  function placeIcon(category){
+  for(const [icon,label] of waypointCategories)if(label===category)return icon;
   const name=String(category||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
   if(/area.*(pago|€)/.test(name))return 'area_ac_pago';
   if(/autocaravana|pernocta|^area ac/.test(name))return 'autocaravana';
@@ -41,9 +45,6 @@ export function mountPlaces({api,account,rows,getTrip,owns,saveTravel,kmzPoints,
   return 'punto';
  }
  function plannerPlaces(){
-  const categories={autocaravana:'Área autocaravanas',area_ac_pago:'Área AC de pago',parking_solo_dia:'Parking solo día',
-   parque_natural:'Parque natural',camping:'Camping',edificio:'Edificio',monumento:'Monumento',restaurante:'Restaurante',
-   ciudad:'Ciudad',puerto:'Puerto',tienda:'Tienda',naturaleza:'Naturaleza'};
   const byKey=new Map(places.map(place=>[key(place),place]));
   const libraryIds=new Set(places.map(place=>place.id));
   for(const trip of rows().filter(owns)){
@@ -51,7 +52,7 @@ export function mountPlaces({api,account,rows,getTrip,owns,saveTravel,kmzPoints,
     if(!Number.isFinite(point.lat)||!Number.isFinite(point.lon))continue;
     const pointKey=key(point);
     if(byKey.has(pointKey)||libraryIds.has(point.placeId))continue;
-    byKey.set(pointKey,{...point,id:null,categoria:point.categoria||categories[point.icono]||'Otro',sourceTrip:trip.data.nombre});
+    byKey.set(pointKey,{...point,id:null,categoria:point.categoria||waypointCategories.get(point.icono)||'Otro',sourceTrip:trip.data.nombre});
    }
   }
   return [...byKey.values()].sort((a,b)=>a.nombre.localeCompare(b.nombre,'es'));
@@ -169,7 +170,12 @@ export function mountPlaces({api,account,rows,getTrip,owns,saveTravel,kmzPoints,
  };
  function editor(p){
   editing=p?.id||null;const f=$('place-form');f.reset();
-  for(const name of ['nombre','categoria','descripcion','lat','lon','fecha_visita'])f.elements[name].value=p?.[name]??(name==='categoria'?'Otro':'');
+  for(const name of ['nombre','descripcion','lat','lon','fecha_visita'])f.elements[name].value=p?.[name]??'';
+  const category=f.elements.categoria;
+  category.replaceChildren(...Array.from($('waypointIcon').options,option=>new Option(option.textContent,waypointCategories.get(option.value))));
+  const current=p?.categoria||waypointCategories.get('punto');
+  if(!Array.from(category.options).some(option=>option.value===current))category.add(new Option(current,current));
+  category.value=current;
   f.elements.visitado.checked=!!p?.visitado;
   $('place-error').textContent='';
   $('place-edit-title').textContent=editing?'Editar lugar':'Nuevo lugar';$('place-editor').showModal();
@@ -256,7 +262,7 @@ export function mountPlaces({api,account,rows,getTrip,owns,saveTravel,kmzPoints,
  };
  document.addEventListener('click',async e=>{const b=e.target.closest('[data-point-to-library]');if(!b)return;try{
   const trip=getTrip(),p=trip?.data.waypoints?.[Number(b.dataset.pointToLibrary)];if(!p||!owns(trip))return;await reload();if(places.some(x=>key(x)===key(p)))throw Error('Este punto ya está en Mis lugares.');
-  editing=null;await savePlace({nombre:p.nombre||'Punto',categoria:'Otro',descripcion:p.descripcion||'',lat:p.lat,lon:p.lon,visitado:false,fecha_visita:null});error('Punto guardado en Mis lugares.');alert('Punto guardado en Mis lugares.');
+  editing=null;await savePlace({nombre:p.nombre||'Punto',categoria:waypointCategories.get(p.icono)||'Otro',descripcion:p.descripcion||'',lat:p.lat,lon:p.lon,visitado:false,fecha_visita:null});error('Punto guardado en Mis lugares.');alert('Punto guardado en Mis lugares.');
  }catch(x){alert(x.message)}});
  return {closePlanner,pickPlaceOnMap,openPlaceEditor:editor};
 }
