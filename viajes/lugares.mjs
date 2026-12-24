@@ -1,7 +1,7 @@
 
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const $=id=>document.getElementById(id);
-export function mountPlaces({api,account,rows,getTrip,owns,saveTravel,kmzPoints,parsePointKml,getMap,waypointIcons,onTripChanged}){
+export function mountPlaces({api,account,rows,getTrip,owns,saveTravel,kmzPoints,parsePointKml,getMap,streetMapTiles,waypointIcons,onTripChanged}){
  let places=[],pending=[],editing=null,tripSelection=[];
  const planner=$('place-planner');
  const selectedPlaces=new Set();
@@ -171,6 +171,7 @@ export function mountPlaces({api,account,rows,getTrip,owns,saveTravel,kmzPoints,
   editing=p?.id||null;const f=$('place-form');f.reset();
   for(const name of ['nombre','categoria','descripcion','lat','lon','fecha_visita'])f.elements[name].value=p?.[name]??(name==='categoria'?'Otro':'');
   f.elements.visitado.checked=!!p?.visitado;
+  $('place-error').textContent='';
   $('place-edit-title').textContent=editing?'Editar lugar':'Nuevo lugar';$('place-editor').showModal();
  }
  async function savePlace(p){
@@ -180,7 +181,32 @@ export function mountPlaces({api,account,rows,getTrip,owns,saveTravel,kmzPoints,
  $('places-open').onclick=async()=>{try{error('');$('places-dialog').showModal();await reload()}catch(e){error(e)}};
  $('places-close').onclick=()=>$('places-dialog').close();
  for(const id of ['places-search','places-filter-category','places-filter-visited'])$(id).addEventListener('input',render);
- $('place-new').onclick=()=>editor(null);
+ const pickMapDialog=$('place-pick-map');
+ let pickMap=null;
+ function pickPlaceOnMap(){
+  const travelMap=getMap();
+  pickMapDialog.showModal();
+  if(pickMap)pickMap.remove();
+  pickMap=L.map('place-pick-map-canvas').setView(travelMap?.getCenter()||[40,-3],travelMap?.getZoom()??5);
+  streetMapTiles().addTo(pickMap);
+  pickMap.once('click',({latlng})=>{
+   const {lat,lng}=latlng.wrap();
+   pickMapDialog.close();
+   editor({lat,lon:lng});
+  });
+ }
+ $('place-pick-map-cancel').onclick=()=>pickMapDialog.close();
+ pickMapDialog.addEventListener('close',()=>{
+  if(pickMapDialog.open)return;
+  pickMap?.remove();
+  pickMap=null;
+ });
+ $('place-new').onclick=()=>{
+  const selector=$('waypointMethod');
+  selector.dataset.destination='library';
+  $('waypointMethodError').textContent='';
+  selector.showModal();
+ };
  $('place-cancel').onclick=()=>$('place-editor').close();
  $('place-form').onsubmit=async e=>{e.preventDefault();try{
   const f=e.currentTarget,lat=Number(f.elements.lat.value),lon=Number(f.elements.lon.value),visitado=f.elements.visitado.checked;
@@ -232,5 +258,5 @@ export function mountPlaces({api,account,rows,getTrip,owns,saveTravel,kmzPoints,
   const trip=getTrip(),p=trip?.data.waypoints?.[Number(b.dataset.pointToLibrary)];if(!p||!owns(trip))return;await reload();if(places.some(x=>key(x)===key(p)))throw Error('Este punto ya está en Mis lugares.');
   editing=null;await savePlace({nombre:p.nombre||'Punto',categoria:'Otro',descripcion:p.descripcion||'',lat:p.lat,lon:p.lon,visitado:false,fecha_visita:null});error('Punto guardado en Mis lugares.');alert('Punto guardado en Mis lugares.');
  }catch(x){alert(x.message)}});
- return {closePlanner};
+ return {closePlanner,pickPlaceOnMap,openPlaceEditor:editor};
 }
