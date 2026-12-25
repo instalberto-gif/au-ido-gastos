@@ -259,7 +259,7 @@ function tripDates({inicio,fin}){
 function dateOptions(dates,selected,emptyLabel='Sin día asignado'){
  const missing=selected&&!dates.includes(selected);
  return '<option value="">'+emptyLabel+'</option>'+
-  (missing?'<option selected disabled>'+esc(displayDate(selected))+' · fuera del viaje</option>':'')+
+  (missing?'<option value="'+esc(selected)+'" selected disabled>'+esc(displayDate(selected))+' · fuera del viaje</option>':'')+
   dates.map(date=>'<option value="'+date+'" '+(date===selected?'selected':'')+'>'+displayDate(date)+'</option>').join('');
 }
 function renderItinerary(){
@@ -549,7 +549,7 @@ document.addEventListener('click',e=>{
  if(!owns(trip)||trip.id!==selectedMapTrip?.id||!route||!Array.isArray(route.coords)||route.coords.length<2)return;
  if(routeEdit&&!confirm('¿Descartar la edición del tramo que tienes abierta?'))return;
  if(isEdit)placesPanel.closePlanner();
- cancelDraft();routeEdit={mode:isEdit?'edit':'split',tripId:trip.id,index,source:JSON.stringify(route),coords:route.coords.map(p=>[...p]),straightFallback:route.straightFallback,manualTrace:route.manualTrace,referenceCoords:route.coords.map(p=>[...p]),stops:isEdit?initialRouteStops(route,trip.data.waypoints||[]):[],target:null};hiddenRoutes.delete(index);$('routeEditPanel').hidden=false;$('routeEditSave').hidden=!isEdit;$('routeEditSave').disabled=false;$('routeEditCalculate').hidden=!isEdit;$('routeMapStatus').hidden=!isEdit;$('routeEditRoadSettings').hidden=!isEdit;$('routeEditStopControls').hidden=!isEdit;if(isEdit){$('routeEditType').value=routeType(route.tipo);$('routeEditName').value=route.nombre||'Tramo '+(index+1);routeEdit.originalStops=JSON.stringify(routeEdit.stops);restoreOrsKey();for(const [target,source] of [['routeEditLength','vehicleLength'],['routeEditWidth','vehicleWidth'],['routeEditHeight','vehicleHeight'],['routeEditWeight','vehicleWeight']])$(target).value=$(source).value;for(const [target,source] of [['routeEditAvoidTolls','avoidTolls'],['routeEditAvoidFerries','avoidFerries']])$(target).checked=$(source).checked}
+ cancelDraft();routeEdit={mode:isEdit?'edit':'split',tripId:trip.id,index,source:JSON.stringify(route),coords:route.coords.map(p=>[...p]),straightFallback:route.straightFallback,manualTrace:route.manualTrace,referenceCoords:route.coords.map(p=>[...p]),stops:isEdit?initialRouteStops(route,trip.data.waypoints||[]):[],target:null};hiddenRoutes.delete(index);$('routeEditPanel').hidden=false;$('routeEditSave').hidden=!isEdit;$('routeEditSave').disabled=false;$('routeEditCalculate').hidden=!isEdit;$('routeMapStatus').hidden=!isEdit;$('routeEditRoadSettings').hidden=!isEdit;$('routeEditStopControls').hidden=!isEdit;if(isEdit){$('routeEditDay').innerHTML=dateOptions(tripDates(trip.data),route.fecha);$('routeEditType').value=routeType(route.tipo);$('routeEditName').value=route.nombre||'Tramo '+(index+1);routeEdit.originalStops=JSON.stringify(routeEdit.stops);restoreOrsKey();for(const [target,source] of [['routeEditLength','vehicleLength'],['routeEditWidth','vehicleWidth'],['routeEditHeight','vehicleHeight'],['routeEditWeight','vehicleWeight']])$(target).value=$(source).value;for(const [target,source] of [['routeEditAvoidTolls','avoidTolls'],['routeEditAvoidFerries','avoidFerries']])$(target).checked=$(source).checked}
  editRouteStatus(isEdit?'Añade o cambia los puntos en orden. Introduce la clave y la MMA y actualiza la ruta por carretera.':'Pulsa sobre el trazado del tramo para elegir el punto de división.');drawMap(false);
  if(isEdit&&$('mapPanel').classList.contains('map-expanded'))$('mapSidebar').scrollTop=0;
 });
@@ -559,8 +559,9 @@ $('routeEditSave').onclick=async()=>{
  if(routeEditBusy||!edit||edit.mode!=='edit'||!owns(trip)||trip.id!==edit.tripId)return;
  const name=$('routeEditName').value.trim(),tipo=routeType($('routeEditType').value);
  if(!name){editRouteStatus('Escribe un nombre para el tramo.');$('routeEditName').focus();return}
- const original=trip.data.rutas?.[edit.index];
+ const original=trip.data.rutas?.[edit.index],fecha=$('routeEditDay').value||undefined;
  if(JSON.stringify(original)!==edit.source){editRouteStatus('El tramo ha cambiado. Cancela y vuelve a abrirlo para editarlo.');return}
+ if(fecha&&fecha!==original.fecha&&!tripDates(trip.data).includes(fecha)){editRouteStatus('Selecciona un día comprendido en las fechas del viaje.');return}
  if(!edit.recalculated&&JSON.stringify(edit.stops)!==edit.originalStops){
   if(!confirm('¿Quieres recalcular por carretera y guardar este tramo? Si no se encuentra carretera, podrás revisar el trazado antes de guardarlo.'))return;
   $('routeEditCalculate').disabled=true;
@@ -583,10 +584,10 @@ $('routeEditSave').onclick=async()=>{
    const points=(data.waypoints||[]).map((p,i)=>chosen.has(i)&&!p.routePointId?{...p,routePointId:crypto.randomUUID()}:p);
    const routeStops=edit.stops.map(p=>({lat:p.lat,lon:p.lon,label:p.label,pointId:points[p.pointIndex]?.routePointId||null}));
    const waypointIds=[...chosen].map(i=>points[i]?.routePointId).filter(Boolean);
-   const routes=data.rutas.map((route,i)=>i===edit.index?{...route,nombre:name,tipo,coords:edit.coords.map(p=>[...p]),straightFallback:edit.straightFallback,manualTrace:edit.manualTrace,waypointIds,routeStops}:route);
+   const routes=data.rutas.map((route,i)=>i===edit.index?{...route,nombre:name,tipo,fecha,coords:edit.coords.map(p=>[...p]),straightFallback:edit.straightFallback,manualTrace:edit.manualTrace,waypointIds,routeStops}:route);
    data={...data,waypoints:points,rutas:routes};
-  }else if(name!==(original.nombre||'Tramo '+(edit.index+1))||tipo!==routeType(original.tipo)){
-   data={...data,rutas:data.rutas.map((route,i)=>i===edit.index?{...route,nombre:name,tipo}:route)};
+  }else if(name!==(original.nombre||'Tramo '+(edit.index+1))||tipo!==routeType(original.tipo)||fecha!==(original.fecha||undefined)){
+   data={...data,rutas:data.rutas.map((route,i)=>i===edit.index?{...route,nombre:name,tipo,fecha}:route)};
   }
   if(data!==trip.data)await saveTravel(trip,data);
   placesPanel.closeRoutePicker();
