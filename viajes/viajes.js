@@ -6,12 +6,12 @@ import {myMapsLinks,myMapsId} from '../lib/my-maps.mjs';
 import * as auth from '../store.js';
 import {registeredPeople,selectedParticipantIds,legacyParticipantNames,preparePrivateImport} from '../lib/travel-people.mjs';
 import {downloadJson} from '../lib/backup.mjs';
-import {makeTravelBackup,validateTravelBackup,travelRestoreRows,validateTravelData,oneDriveFolderUrl} from '../lib/travel-backup.mjs?v=20261214-2mb';
+import {makeTravelBackup,validateTravelBackup,travelRestoreRows,validateTravelData,oneDriveFolderUrl} from '../lib/travel-backup.mjs?v=20261225-itinerario';
 import {validTravelId} from '../lib/travel-links.mjs';
 import {duration,plannedPeriods,availability,parseBudget,safeCover,costSummary} from '../lib/travel-hub.mjs';
 const $=id=>document.getElementById(id),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const euro=c=>new Intl.NumberFormat('es-ES',{style:'currency',currency:'EUR'}).format(c/100),displayDate=s=>s?new Date(s+'T12:00:00Z').toLocaleDateString('es-ES',{timeZone:'UTC'}):'Sin fecha';
-const tabs=['resumen','mapa','restaurantes','gastos','vacaciones','diario','notas'];
+const tabs=['resumen','mapa','itinerario','restaurantes','gastos','vacaciones','diario','notas'];
 let searchInitialLoad=true;let rows=[],account=null,active=null,chosenId='',currentTab='resumen',detailRequest=0,calendarCache=null,extra={expenses:null,calendar:null},draftCover='',draftSource=null,imageBusy=false,imageEpoch=0;
 let people=[],chosenPeople=new Set(),draftLegacy=[],peopleReady=false,peopleEpoch=0,peopleTouched=false;
 let pendingMap=null;const mapParams=new URLSearchParams(location.search);if(myMapsId(mapParams.get('mymaps'))&&/^\d{4}-\d{2}$/.test(mapParams.get('suggested')||''))pendingMap={id:mapParams.get('mymaps'),prefix:mapParams.get('suggested')};
@@ -29,7 +29,7 @@ function setUrl(id,push=true){const u=new URL(location.href);if(id)u.searchParam
 function showList(push=true){closeMapView();$('mymaps-frame').removeAttribute('src');detailRequest++;chosenId='';$('travel-list').hidden=false;$('trip-detail').hidden=true;setUrl('',push);document.title='AU Ido · Viajes';render()}
 async function openDetail(id,push=true){if(!validTravelId(id)){msg('El enlace al viaje no es válido.');return}let r=rows.find(x=>x.id===id);if(!r){const found=await api('au_ido_viajes_privados?id=eq.'+id+'&select=*');r=found[0];if(r)rows.push(r)}if(!r){showList(false);msg('El viaje no existe o tu cuenta no tiene acceso.');return}$('mymaps-frame').removeAttribute('src');chosenId=id;currentTab='resumen';extra={expenses:null,calendar:null};setUrl(id,push);$('travel-list').hidden=true;$('trip-detail').hidden=false;renderDetail();setTab('resumen');$('trip-title').focus();await loadDetailData()}
 async function loadDetailData(){const id=chosenId,request=++detailRequest;if(!id)return;const result=await Promise.allSettled([allRows('au_ido_trips?select=id,data,revision&data->>travelId=eq.'+id+'&order=id'),api('au_ido_vacaciones?id=eq.grupo&select=data')]);if(id!==chosenId||request!==detailRequest)return;extra={expenses:result[0].status==='fulfilled'?result[0].value:null,expenseError:result[0].status==='rejected'?result[0].reason.message:null,calendar:result[1].status==='fulfilled'?(result[1].value[0]?.data||{users:[],years:{}}):null,calendarError:result[1].status==='rejected'?result[1].reason.message:null};if(extra.calendar)calendarCache=extra.calendar;renderDetail()}
-function setTab(tab){if(!tabs.includes(tab))return;if(tab!=='mapa')closeMapView();currentTab=tab;for(const name of tabs){$('panel-'+name).hidden=name!==tab;$('tab-'+name).setAttribute('aria-selected',String(name===tab));$('tab-'+name).tabIndex=name===tab?0:-1}if(tab==='mapa')openMap();if(tab==='restaurantes')restaurants.renderTrip();if(tab==='diario')diary.render()}
+function setTab(tab){if(!tabs.includes(tab))return;if(tab!=='mapa')closeMapView();currentTab=tab;for(const name of tabs){$('panel-'+name).hidden=name!==tab;$('tab-'+name).setAttribute('aria-selected',String(name===tab));$('tab-'+name).tabIndex=name===tab?0:-1}if(tab==='mapa')openMap();if(tab==='itinerario')renderItinerary();if(tab==='restaurantes')restaurants.renderTrip();if(tab==='diario')diary.render()}
 function renderDetail(){const r=getSelected();if(!r)return;const d=r.data,own=owns(r),days=duration(d.inicio,d.fin),people=participants(d);let folderUrl='';try{folderUrl=oneDriveFolderUrl(d.oneDriveFolderUrl)}catch{}let costs=null;try{if(extra.expenses)costs=costSummary(extra.expenses,r.id,d)}catch(e){extra.expenseError=e.message}
 $('trip-title').textContent=d.nombre;document.title=d.nombre+' · AU Ido';$('trip-cover').src=cover(d);$('trip-cover').alt='Portada de '+d.nombre;$('trip-visibility').textContent=(own?'MI VIAJE':'COMPARTIDO CONMIGO')+' · '+(d.estado||'Sin confirmar');$('trip-dates').textContent=d.inicio?displayDate(d.inicio)+' – '+displayDate(d.fin):'Fechas por definir';$('edit-trip').hidden=!own;$('share-trip').hidden=!own;$('mapControls').hidden=!own;
 const spent=costs?euro(costs.total):extra.expenseError?'No disponible':'Consultando…',budget=Number.isSafeInteger(d.presupuestoCentimos)?euro(d.presupuestoCentimos):'Sin definir';
@@ -41,7 +41,7 @@ $('panel-gastos').innerHTML='<section class="panel"><h2>Gastos de este viaje</h2
 const available=extra.calendar?availability(extra.calendar,d.inicio,d.fin):[];
 $('panel-vacaciones').innerHTML='<section class="panel"><h2>Vacaciones y coincidencias</h2><p>Periodo del viaje: '+esc(d.inicio?displayDate(d.inicio)+' – '+displayDate(d.fin):'Por definir')+'</p><p class="small">Días naturales dentro del viaje y de los periodos incluidos de cada persona. Incluye propuestas y solicitudes; no implica vacaciones aprobadas ni participación en el viaje.</p>'+dateNotice+(extra.calendarError?'<p class="error">'+esc(extra.calendarError)+'</p>':!extra.calendar?'<p>Consultando Vacaciones…</p>':available.length?'<div class="table-wrap"><table><thead><tr><th>Persona</th><th>Coincidencia</th><th>Aprobados</th><th>Provisionales</th></tr></thead><tbody>'+available.map(u=>'<tr><td>'+esc(u.name)+'</td><td>'+u.days+' / '+days+' días</td><td>'+u.approved+'</td><td>'+u.provisional+'</td></tr>').join('')+'</tbody></table></div>':'<p class="empty">No hay periodos incluidos que coincidan con estas fechas.</p>')+'<div class="toolbar"><a class="button red" href="../vacaciones/?viaje='+r.id+'">Revisar o añadir mis vacaciones</a><a class="button light" href="../vacaciones/">Ver calendario anual</a></div></section>';
 $('panel-notas').innerHTML='<section class="panel"><h2>Notas del viaje</h2><p class="note-text">'+esc(d.notas||'Todavía no hay notas. El propietario puede añadir el plan, recordatorios y enlaces al editar el viaje.')+'</p></section>';
-if(currentTab==='mapa')openMap()}
+if(currentTab==='mapa')openMap();if(currentTab==='itinerario')renderItinerary()}
 async function saveTravel(old,data){if(!owns(old))throw Error('Solo el propietario puede editar este viaje.');validateTravelData(data);const saved=await api('au_ido_viajes_privados?id=eq.'+old.id+'&updated_at=eq.'+encodeURIComponent(old.updated_at),{method:'PATCH',body:JSON.stringify({data,updated_at:new Date().toISOString()})});if(!saved?.length)throw Error('El viaje ha cambiado en otro dispositivo. Actualiza la ficha antes de repetir el cambio.');rows=rows.map(r=>r.id===old.id?saved[0]:r);render();return saved[0]}
 async function loadCalendar(){const found=await api('au_ido_vacaciones?id=eq.grupo&select=data');calendarCache=found[0]?.data||{users:[],years:{}};return calendarCache}
 function updateBudgetPreview(){
@@ -250,6 +250,69 @@ function waypointGoogleLink({lat,lon}){
  const query=encodeURIComponent(lat+','+lon);
  return '<a class="button light" href="https://www.google.com/maps/search/?api=1&amp;query='+query+'" target="_blank" rel="noopener noreferrer">Ver en Google Maps ↗</a>';
 }
+function tripDates({inicio,fin}){
+ if(!inicio||!fin)return [];
+ const end=Date.parse(fin+'T00:00:00Z'),dates=[];
+ for(let time=Date.parse(inicio+'T00:00:00Z');time<=end;time+=86400000)dates.push(new Date(time).toISOString().slice(0,10));
+ return dates;
+}
+function dateOptions(dates,selected,emptyLabel='Sin día asignado'){
+ const missing=selected&&!dates.includes(selected);
+ return '<option value="">'+emptyLabel+'</option>'+
+  (missing?'<option selected disabled>'+esc(displayDate(selected))+' · fuera del viaje</option>':'')+
+  dates.map(date=>'<option value="'+date+'" '+(date===selected?'selected':'')+'>'+displayDate(date)+'</option>').join('');
+}
+function renderItinerary(){
+ const trip=getSelected();
+ if(!trip)return;
+ const data=trip.data,dates=tripDates(data),canEdit=owns(trip),groups=new Map([...dates,''].map(date=>[date,{routes:[],activities:[]}]));
+ const actions=canEdit&&dates.length?'<form id="itinerary-new"><label>Actividad<input name="titulo" required maxlength="150"></label><label>Día<select name="fecha" required>'+dateOptions(dates,'','Selecciona un día')+'</select></label><button class="red">Añadir actividad</button></form>':'';
+ (data.rutas||[]).forEach((item,index)=>(groups.get(item.fecha)||groups.get('')).routes.push({item,index}));
+ for(const item of data.actividades||[])(groups.get(item.fecha)||groups.get('')).activities.push(item);
+ const sections=Array.from(groups,([date,{routes,activities}])=>{
+  if(!date&&!routes.length&&!activities.length)return '';
+  const routeList=routes.map(({item,index})=>'<li>'+esc(item.nombre||'Tramo '+(index+1))+' <small>'+esc(routeTypes[routeType(item.tipo)]||'Sin clasificar')+'</small>'+
+   (canEdit&&dates.length?'<label>Día del tramo<select data-itinerary-route="'+index+'">'+dateOptions(dates,item.fecha)+'</select></label>':'')+'</li>').join('');
+  const activityList=activities.map(item=>canEdit&&dates.length?
+   '<li><form data-itinerary-activity="'+esc(item.id)+'"><label>Actividad<input name="titulo" maxlength="150" required value="'+esc(item.titulo)+'"></label><label>Día<select name="fecha" required>'+dateOptions(dates,item.fecha,'Selecciona un día')+'</select></label><button class="light">Guardar</button> <button type="button" class="light" data-itinerary-remove="'+esc(item.id)+'">Eliminar</button></form></li>':'<li>'+esc(item.titulo)+'</li>').join('');
+  return '<section class="panel"><h3>'+(date?displayDate(date):'Sin día asignado')+'</h3>'+
+   (routeList?'<h4>Tramos</h4><ul>'+routeList+'</ul>':'')+
+   (activityList?'<h4>Actividades</h4><ul>'+activityList+'</ul>':'')+
+   (!routeList&&!activityList?'<p class="small">Sin tramos ni actividades.</p>':'')+'</section>';
+ }).join('');
+ $('panel-itinerario').innerHTML='<div class="panel"><h2>Itinerario por días</h2>'+(dates.length?'':'<p>Indica las fechas de inicio y fin en Editar viaje para asignar días.</p>')+actions+'<p id="itinerary-status" role="status"></p></div>'+sections;
+}
+let itineraryBusy=false;
+async function saveItinerary(trip,data){
+ if(!owns(trip)||itineraryBusy)return;
+ itineraryBusy=true;
+ $('panel-itinerario').inert=true;
+ try{await saveTravel(trip,data);if(getSelected()?.id===trip.id&&currentTab==='itinerario')$('itinerary-status').textContent='Itinerario guardado.'}
+ catch(error){if(getSelected()?.id===trip.id&&currentTab==='itinerario'){renderItinerary();$('itinerary-status').textContent=error.message}}
+ finally{itineraryBusy=false;$('panel-itinerario').inert=false}
+}
+$('panel-itinerario').addEventListener('change',e=>{
+ const field=e.target.closest('[data-itinerary-route]'),trip=getSelected();
+ if(!field||!owns(trip)||itineraryBusy)return;
+ const index=Number(field.dataset.itineraryRoute),rutas=trip.data.rutas;
+ if(!rutas?.[index]||(field.value&&!tripDates(trip.data).includes(field.value)))return;
+ void saveItinerary(trip,{...trip.data,rutas:rutas.map((route,i)=>i===index?{...route,fecha:field.value||undefined}:route)});
+});
+$('panel-itinerario').addEventListener('submit',e=>{
+ e.preventDefault();
+ const form=e.target,trip=getSelected();
+ if(!owns(trip)||itineraryBusy)return;
+ const titulo=form.elements.titulo.value.trim(),fecha=form.elements.fecha.value;
+ if(!titulo||!tripDates(trip.data).includes(fecha)){$('itinerary-status').textContent='Indica la actividad y selecciona un día del viaje.';return}
+ const items=trip.data.actividades||[],id=form.dataset.itineraryActivity;
+ const actividades=id?items.map(item=>item.id===id?{...item,titulo,fecha}:item):[...items,{id:crypto.randomUUID(),titulo,fecha}];
+ void saveItinerary(trip,{...trip.data,actividades});
+});
+$('panel-itinerario').addEventListener('click',e=>{
+ const button=e.target.closest('[data-itinerary-remove]'),trip=getSelected();
+ if(!button||!owns(trip)||itineraryBusy||!confirm('¿Eliminar esta actividad del itinerario?'))return;
+ void saveItinerary(trip,{...trip.data,actividades:(trip.data.actividades||[]).filter(item=>item.id!==button.dataset.itineraryRemove)});
+});
 function drawMap(fit=true){
  if(libraryMapActive||!travelMap||!selectedMapTrip)return;
  const traceButton=$('routeEditTrace'),tracing=mapCreateMode==='route-edit-trace'&&routeEdit?.mode==='edit';
@@ -280,11 +343,16 @@ function drawMap(fit=true){
  $('unlink-trip-places').hidden=!owns(selectedMapTrip)||!points.length;
  $('mapInfo').textContent=routes.length+' tramos · '+points.length+' puntos.';
 
- $('routeList').innerHTML=routes.length?routes.map((route,i)=>{
-  if(!matchesType(route,i))return '';
+ const dateSet=new Set(tripDates(selectedMapTrip.data)),routeGroups=new Map();
+ routes.forEach((route,i)=>{
+  if(!matchesType(route,i))return;
+  const date=dateSet.has(route.fecha)?route.fecha:'';
   const selected=i===selectedRouteIndex,name=esc(route.nombre||'Tramo '+(i+1));
-  return '<div class="route-row"><div class="route-main"><label class="route-visibility"><input type="checkbox" data-route-visible="'+i+'" '+(hiddenRoutes.has(i)?'':'checked')+' aria-label="Mostrar '+name+' en el mapa"><span class="route-swatch" style="background:'+routeColor(i)+'"></span></label><button type="button" class="route-select" data-route-select="'+i+'" aria-expanded="'+selected+'">'+name+'<small class="route-metrics">'+(routeTypes[routeType(route.tipo)]||'Sin clasificar')+' · '+routeMetrics(route.coords)+'</small></button></div>'+(selected&&owns(selectedMapTrip)?'<div class="route-actions"><button type="button" class="light" data-route-split="'+i+'">Dividir</button><button type="button" class="light" data-route-edit="'+i+'">Modificar ruta</button><button type="button" class="light" data-route-delete="'+i+'">Eliminar</button></div>':'')+'</div>';
- }).join('')||'<p class="route-empty">No hay tramos de este tipo.</p>':'<p class="route-empty">Todavía no hay tramos añadidos.</p>';
+  const row='<div class="route-row"><div class="route-main"><label class="route-visibility"><input type="checkbox" data-route-visible="'+i+'" '+(hiddenRoutes.has(i)?'':'checked')+' aria-label="Mostrar '+name+' en el mapa"><span class="route-swatch" style="background:'+routeColor(i)+'"></span></label><button type="button" class="route-select" data-route-select="'+i+'" aria-expanded="'+selected+'">'+name+'<small class="route-metrics">'+(routeTypes[routeType(route.tipo)]||'Sin clasificar')+' · '+routeMetrics(route.coords)+'</small></button></div>'+(selected&&owns(selectedMapTrip)?'<div class="route-actions"><button type="button" class="light" data-route-split="'+i+'">Dividir</button><button type="button" class="light" data-route-edit="'+i+'">Modificar ruta</button><button type="button" class="light" data-route-delete="'+i+'">Eliminar</button></div>':'')+'</div>';
+  routeGroups.set(date,(routeGroups.get(date)||'')+row);
+ });
+ $('routeList').innerHTML=[...routeGroups].sort(([a],[b])=>a?(b?a.localeCompare(b):-1):1).map(([date,content])=>'<section><h4>'+(date?displayDate(date):'Sin día asignado')+'</h4>'+content+'</section>').join('')||
+  '<p class="route-empty">'+(routes.length?'No hay tramos de este tipo.':'Todavía no hay tramos añadidos.')+'</p>';
 
  $('pointList').innerHTML=visiblePointIndices.length?'<ol class="waypoint-list">'+sortedWaypointEntries(points).filter(({i})=>visiblePoints.has(i)).map(({p,i})=>{
   const selected=i===selectedPointIndex,canEdit=owns(selectedMapTrip),name=esc(p.nombre||'Punto '+(i+1));
