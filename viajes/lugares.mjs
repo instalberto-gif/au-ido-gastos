@@ -62,7 +62,15 @@ export function mountPlaces({api,account,rows,getTrip,owns,saveTravel,kmzPoints,
  }
  function render(){
   if(!placesDialog.open)return;
-  const available=plannerPlaces(),search=$('places-search').value.trim().toLocaleLowerCase('es'),visited=$('places-filter-visited').value;
+  const tripField=$('places-filter-trip'),tripId=tripField.value;
+  const trips=rows().filter(owns).sort((a,b)=>a.data.nombre.localeCompare(b.data.nombre,'es'));
+  const trip=trips.find(row=>String(row.id)===tripId);
+  tripField.replaceChildren(new Option('Todos los viajes',''),...trips.map(row=>new Option(row.data.nombre,row.id)));
+  tripField.value=trip?tripId:'';
+  const tripPoints=trip?.data.waypoints||[];
+  const linkedIds=new Set(tripPoints.map(point=>point.placeId).filter(Boolean));
+  const pointKeys=new Set(tripPoints.map(key));
+  const available=plannerPlaces().filter(place=>!trip||(place.id&&linkedIds.has(place.id))||pointKeys.has(key(place))),search=$('places-search').value.trim().toLocaleLowerCase('es'),visited=$('places-filter-visited').value;
   const categoryField=$('places-filter-category'),category=categoryField.value;
   const categories=[...new Set(available.map(p=>p.categoria).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'es'));
   categoryField.innerHTML='<option value="">Todas las categorías</option>'+categories.map(c=>'<option value="'+esc(c)+'">'+esc(c)+'</option>').join('');
@@ -272,7 +280,7 @@ export function mountPlaces({api,account,rows,getTrip,owns,saveTravel,kmzPoints,
   updateMapSelection();
  });
  $('places-close').onclick=()=>$('places-dialog').close();
- for(const id of ['places-search','places-filter-category','places-filter-visited'])$(id).addEventListener('input',render);
+ for(const id of ['places-search','places-filter-trip','places-filter-category','places-filter-visited'])$(id).addEventListener('input',render);
  const pickMapDialog=$('place-pick-map');
  let pickMap=null;
  function pickPlaceOnMap(){
