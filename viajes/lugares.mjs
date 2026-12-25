@@ -41,6 +41,13 @@ export function mountPlaces({api,account,rows,getTrip,owns,saveTravel,kmzPoints,
  });
  let placesMap=null,placesLayer=null;
  const placesMarkers=new Map();
+ const mapSelection=new Set();
+ const addSelected=$("place-add-selected");
+ function updateMapSelection(){
+  addSelected.disabled=!mapSelection.size;
+  addSelected.textContent="Añadir seleccionados a un viaje"+(mapSelection.size?" ("+mapSelection.size+")":"");
+ }
+ updateMapSelection();
  function placeVisitLabel(place){
   if(!place.visitado)return 'Pendiente';
   return 'Visitado'+(place.fecha_visita?' · '+esc(place.fecha_visita):'');
@@ -64,21 +71,28 @@ export function mountPlaces({api,account,rows,getTrip,owns,saveTravel,kmzPoints,
   $('places-count').textContent=list.length+' de '+available.length+' lugares';
   placesLayer?.clearLayers();
   placesMarkers.clear();
-  $('places-list').innerHTML=list.map(p=>{
+  for(const p of list){
+   if(!placesLayer||!Number.isFinite(p.lat)||!Number.isFinite(p.lon))continue;
    const id=esc(key(p)),name=esc(p.nombre);
    const related=p.sourceTrip||(p.id?rows().filter(t=>(t.data.waypoints||[]).some(w=>w.placeId===p.id)).map(t=>t.data.nombre).join(', '):'');
    const detail='<strong>'+name+'</strong><p>'+esc(p.categoria||'Otro')+' · '+placeVisitLabel(p)+'</p>'+
     (related?'<p>Viajes relacionados: '+esc(related)+'</p>':'')+(p.descripcion?'<p>'+esc(p.descripcion)+'</p>':'');
    const actions='<button type="button" class="light" data-place-edit="'+id+'">'+(p.id?'Editar':'Guardar en la colección')+'</button> '+
     '<button type="button" class="light" data-place-add="'+id+'">Añadir a un viaje</button>';
-   if(placesLayer&&Number.isFinite(p.lat)&&Number.isFinite(p.lon)){
-    placesMarkers.set(key(p),placeMarker(p,placesLayer,detail+'<div class="toolbar">'+actions+'</div>'));
-   }
-   const center=placesMarkers.has(key(p))?'<button type="button" class="light" data-place-center="'+id+'">Ver en el mapa</button> ':'';
    const remove=p.id?'<button type="button" class="light" data-place-delete="'+id+'">Eliminar</button>':'';
-   return '<article class="panel"><label><input type="checkbox" data-place-select="'+id+'"> Seleccionar</label>'+detail+
-    '<div class="toolbar">'+center+actions+' '+remove+'</div></article>';
-  }).join('')||'<p>No hay lugares que mostrar.</p>';
+   const popup=document.createElement('div');
+   const placeKey=key(p);
+   popup.innerHTML=detail+'<label><input type="checkbox"> Seleccionar para un viaje</label>'+
+    '<div class="toolbar">'+actions+' '+remove+'</div>';
+   const checkbox=popup.querySelector('input');
+   checkbox.checked=mapSelection.has(placeKey);
+   checkbox.addEventListener('change',()=>{
+    if(checkbox.checked)mapSelection.add(placeKey);
+    else mapSelection.delete(placeKey);
+    updateMapSelection();
+   });
+   placesMarkers.set(placeKey,placeMarker(p,placesLayer,popup));
+  }
   if(placesMarkers.size)placesMap.fitBounds(Array.from(placesMarkers.values(),marker=>marker.getLatLng()),{padding:[24,24],maxZoom:15});
  }
 
@@ -254,6 +268,8 @@ export function mountPlaces({api,account,rows,getTrip,owns,saveTravel,kmzPoints,
   placesMap=null;
   placesLayer=null;
   placesMarkers.clear();
+  mapSelection.clear();
+  updateMapSelection();
  });
  $('places-close').onclick=()=>$('places-dialog').close();
  for(const id of ['places-search','places-filter-category','places-filter-visited'])$(id).addEventListener('input',render);
@@ -291,21 +307,18 @@ export function mountPlaces({api,account,rows,getTrip,owns,saveTravel,kmzPoints,
   $('place-editor').close();await reload();error('Lugar guardado.');
  }catch(x){$('place-error').textContent=x.message}};
  placesDialog.addEventListener('click',async e=>{
-  const button=e.target.closest('[data-place-edit],[data-place-add],[data-place-delete],[data-place-center]');
+  const button=e.target.closest('[data-place-edit],[data-place-add],[data-place-delete]');
   if(!button)return;
-  const selection=button.dataset.placeEdit||button.dataset.placeAdd||button.dataset.placeDelete||button.dataset.placeCenter;
+  const selection=button.dataset.placeEdit||button.dataset.placeAdd||button.dataset.placeDelete;
   const place=plannerPlaces().find(p=>key(p)===selection);
   if(!place)return;
   try{
-   if(button.dataset.placeCenter){
-    const marker=placesMarkers.get(selection);
-    if(marker){placesMap.setView(marker.getLatLng(),Math.max(14,placesMap.getZoom()));marker.openPopup();$('places-map').scrollIntoView({block:'nearest'})}
-    return;
-   }
    if(button.dataset.placeEdit){editor(place);return}
    if(button.dataset.placeDelete){
     if(!place.id||!confirm('¿Eliminar este lugar de tu colección? Los puntos de los viajes no se eliminarán.'))return;
     await api('au_ido_lugares?id=eq.'+encodeURIComponent(place.id),{method:'DELETE'});
+    mapSelection.delete(selection);
+    updateMapSelection();
     await reload();error('Lugar eliminado.');return;
    }
    const trips=rows().filter(owns);
@@ -318,7 +331,7 @@ export function mountPlaces({api,account,rows,getTrip,owns,saveTravel,kmzPoints,
  });
  $('place-trip-cancel').onclick=()=>$('place-trip-dialog').close();
  $('place-add-selected').onclick=()=>{try{
-  const ids=Array.from($('places-list').querySelectorAll('[data-place-select]:checked')).map(x=>x.dataset.placeSelect);
+  const ids=plannerPlaces().map(key).filter(id=>mapSelection.has(id));
   if(!ids.length)throw Error('Selecciona al menos un lugar.');
   const trips=rows().filter(owns);if(!trips.length)throw Error('Necesitas un viaje propio para añadir lugares.');
   $('place-trip').innerHTML=trips.map(t=>'<option value="'+esc(t.id)+'">'+esc(t.data.nombre)+'</option>').join('');
@@ -327,6 +340,8 @@ export function mountPlaces({api,account,rows,getTrip,owns,saveTravel,kmzPoints,
  $('place-trip-add').onclick=async()=>{try{
   const trip=rows().find(x=>x.id===$('place-trip').value);if(!owns(trip))throw Error('Selecciona un viaje propio.');
   const count=await addPlacesToTrip(trip,plannerPlaces().filter(place=>tripSelection.includes(key(place))));
+  for(const id of tripSelection)mapSelection.delete(id);
+  updateMapSelection();
   $('place-trip-dialog').close();error(count+' lugar(es) añadido(s) al viaje. Puedes incorporarlos a un tramo desde el mapa.');await reload();
  }catch(x){$('place-trip-error').textContent=x.message}};
  $('place-import').onclick=()=>$('place-file').click();
