@@ -241,6 +241,23 @@ export function mountPlaces({api,account,rows,getTrip,owns,saveTravel,kmzPoints,
   places.push(saved);
   return saved;
  }
+ async function preserveTripPlaces(points){
+  await fetchPlaces();
+  const known=places.slice(),fresh=[];
+  for(const point of points){
+   if(known.some(place=>samePlace(point,place)))continue;
+   if(!Number.isFinite(point.lat)||!Number.isFinite(point.lon)||Math.abs(point.lat)>90||Math.abs(point.lon)>180)throw Error('Hay un punto con coordenadas no válidas. Revísalo antes de quitarlo del viaje.');
+   const record=placeRecord(point);
+   fresh.push(record);
+   known.push(record);
+  }
+  for(let offset=0;offset<fresh.length;offset+=100){
+   const batch=fresh.slice(offset,offset+100);
+   const saved=await api('au_ido_lugares',{method:'POST',body:JSON.stringify(batch)});
+   if(saved?.length!==batch.length)throw Error('No se pudo confirmar el guardado de todos los lugares.');
+   places.push(...saved);
+  }
+ }
  async function ensurePlace(p,refresh=true){
   if(refresh)await fetchPlaces();
   return places.find(place=>place.id===p.id||samePlace(place,p))||await createPlace(p);
@@ -431,5 +448,5 @@ export function mountPlaces({api,account,rows,getTrip,owns,saveTravel,kmzPoints,
   const trip=getTrip(),p=trip?.data.waypoints?.[Number(b.dataset.pointToLibrary)];if(!p||!owns(trip))return;await ensurePlace(p);
   render();error('Punto guardado en Mis lugares.');alert('Punto guardado en Mis lugares.');
  }catch(x){alert(x.message)}});
- return {closePlanner,pickPlaceOnMap,openPlaceEditor:editor,ensurePlace,samePlace,previewImport,isPickingPlace:()=>!!pickHandler};
+ return {closePlanner,pickPlaceOnMap,openPlaceEditor:editor,ensurePlace,preserveTripPlaces,samePlace,previewImport,isPickingPlace:()=>!!pickHandler};
 }
