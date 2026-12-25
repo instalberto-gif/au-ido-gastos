@@ -486,18 +486,51 @@ document.addEventListener('click',e=>{
  if(isEdit&&$('mapPanel').classList.contains('map-expanded'))$('mapSidebar').scrollTop=0;
 });
 $('routeEditSave').onclick=async()=>{
- const trip=getSelected(),edit=routeEdit;if(routeEditBusy||!edit||edit.mode!=='edit'||!owns(trip)||trip.id!==edit.tripId||!trip.data.rutas?.[edit.index])return;
- const name=$('routeEditName').value.trim(),tipo=routeType($('routeEditType').value);if(!name){$('routeEditStatus').textContent='Escribe un nombre para el tramo.';$('routeEditName').focus();return}
- if(JSON.stringify(trip.data.rutas[edit.index])!==edit.source){$('routeEditStatus').textContent='El tramo ha cambiado. Cancela y vuelve a abrirlo para editarlo.';return}
- if(!edit.recalculated&&JSON.stringify(edit.stops)===edit.originalStops&&(name!==(trip.data.rutas[edit.index].nombre||'Tramo '+(edit.index+1))||tipo!==routeType(trip.data.rutas[edit.index].tipo))){
-  routeEditBusy=true;$('routeEditSave').disabled=true;
-  try{const routes=trip.data.rutas.map((r,i)=>i===edit.index?{...r,nombre:name,tipo}:r);await saveTravel(trip,{...trip.data,rutas:routes});routeEdit=null;$('routeEditPanel').hidden=true;$('routeMapStatus').hidden=true;selectedMapTrip=getSelected();drawMap(false);$('mapInfo').textContent+=' Datos del tramo actualizados.'}
-  catch(error){$('routeEditStatus').textContent=error.message}finally{routeEditBusy=false;$('routeEditSave').disabled=false}return;
+ const edit=routeEdit;
+ let trip=getSelected();
+ if(routeEditBusy||!edit||edit.mode!=='edit'||!owns(trip)||trip.id!==edit.tripId)return;
+ const name=$('routeEditName').value.trim(),tipo=routeType($('routeEditType').value);
+ if(!name){editRouteStatus('Escribe un nombre para el tramo.');$('routeEditName').focus();return}
+ const original=trip.data.rutas?.[edit.index];
+ if(JSON.stringify(original)!==edit.source){editRouteStatus('El tramo ha cambiado. Cancela y vuelve a abrirlo para editarlo.');return}
+ if(!edit.recalculated&&JSON.stringify(edit.stops)!==edit.originalStops){
+  if(!confirm('¿Quieres recalcular por carretera y guardar este tramo? Si no se encuentra carretera, podrás revisar el trazado antes de guardarlo.'))return;
+  $('routeEditCalculate').disabled=true;
+  try{await recalculateEditedSection(edit,null,[],null)}
+  finally{$('routeEditCalculate').disabled=false}
+  if(routeEdit!==edit||!edit.recalculated||edit.straightFallback||edit.manualTrace)return;
+  trip=getSelected();
+  if(!owns(trip)||trip.id!==edit.tripId||JSON.stringify(trip.data.rutas?.[edit.index])!==edit.source){
+   editRouteStatus('El tramo ha cambiado. Cancela y vuelve a abrirlo para editarlo.');
+   return;
+  }
  }
- if(!edit.recalculated){if(confirm('¿Quieres actualizar este tramo por carretera antes de guardarlo? Pasará por los puntos indicados y el recorrido puede cambiar.'))await recalculateEditedSection(edit,null,[],null);if(routeEdit===edit)$('routeEditSave').disabled=false;return;}
- routeEditBusy=true;$('routeEditSave').disabled=true;
- try{const chosen=new Set(edit.stops.map(p=>p.pointIndex).filter(Number.isInteger)),points=(trip.data.waypoints||[]).map((p,i)=>chosen.has(i)&&!p.routePointId?{...p,routePointId:crypto.randomUUID()}:p),ids=[...chosen].map(i=>points[i]?.routePointId).filter(Boolean),routeStops=edit.stops.map(p=>({lat:p.lat,lon:p.lon,label:p.label,pointId:Number.isInteger(p.pointIndex)?points[p.pointIndex]?.routePointId||null:null})),routes=trip.data.rutas.map((r,i)=>i===edit.index?{...r,nombre:name,tipo,coords:edit.coords.map(p=>[...p]),straightFallback:edit.straightFallback,manualTrace:edit.manualTrace,waypointIds:ids,routeStops}:r);await saveTravel(trip,{...trip.data,waypoints:points,rutas:routes});mapCreateMode='';routeEdit=null;$('routeEditPanel').hidden=true;$('routeMapStatus').hidden=true;selectedMapTrip=getSelected();drawMap(false);$('mapInfo').textContent+=' Trazado actualizado.'}
- catch(error){$('routeEditStatus').textContent=error.message}finally{routeEditBusy=false;$('routeEditSave').disabled=false}
+ routeEditBusy=true;
+ $('routeEditSave').disabled=true;
+ editRouteStatus('Guardando el tramo…');
+ try{
+  let data=trip.data;
+  if(edit.recalculated){
+   const chosen=new Set(edit.stops.map(p=>p.pointIndex).filter(Number.isInteger));
+   const points=(data.waypoints||[]).map((p,i)=>chosen.has(i)&&!p.routePointId?{...p,routePointId:crypto.randomUUID()}:p);
+   const routeStops=edit.stops.map(p=>({lat:p.lat,lon:p.lon,label:p.label,pointId:points[p.pointIndex]?.routePointId||null}));
+   const waypointIds=[...chosen].map(i=>points[i]?.routePointId).filter(Boolean);
+   const routes=data.rutas.map((route,i)=>i===edit.index?{...route,nombre:name,tipo,coords:edit.coords.map(p=>[...p]),straightFallback:edit.straightFallback,manualTrace:edit.manualTrace,waypointIds,routeStops}:route);
+   data={...data,waypoints:points,rutas:routes};
+  }else if(name!==(original.nombre||'Tramo '+(edit.index+1))||tipo!==routeType(original.tipo)){
+   data={...data,rutas:data.rutas.map((route,i)=>i===edit.index?{...route,nombre:name,tipo}:route)};
+  }
+  if(data!==trip.data)await saveTravel(trip,data);
+  placesPanel.closeRoutePicker();
+  mapCreateMode='';
+  routeEdit=null;
+  $('routeEditPanel').hidden=true;
+  $('routeMapStatus').hidden=true;
+  selectedMapTrip=getSelected();
+  drawMap(false);
+  $('mapInfo').textContent+=data===trip.data?' No había cambios que guardar.':' Tramo guardado.';
+ }catch(error){editRouteStatus('No se ha podido guardar el tramo. '+error.message)}
+ finally{routeEditBusy=false;$('routeEditSave').disabled=false}
 };
 function splitGeometry(coords,click,map){
  const p=map.latLngToLayerPoint(click);let best=null;
