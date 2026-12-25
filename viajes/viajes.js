@@ -1,5 +1,5 @@
 import {mountAreas} from './areas.mjs?v=20261225-mapa-unificado';
-import {mountPlaces} from './lugares.mjs?v=20261225-desvincular-puntos';
+import {mountPlaces} from './lugares.mjs?v=20261225-paradas-mis-lugares';
 import {mountDiary} from './diario.mjs?v=20261210-tramos1';
 import {mountRestaurants} from './restaurantes.mjs?v=20261201-1';
 import {myMapsLinks,myMapsId} from '../lib/my-maps.mjs';
@@ -95,7 +95,7 @@ function initialRouteStops(route,points){
  const ids=new Set(Array.isArray(route.waypointIds)?route.waypointIds:[]),between=points.map((p,i)=>({p,i,pos:pointAlongRoute(p,coords)})).filter(x=>x.p.routePointId&&ids.has(x.p.routePointId)&&x.pos.order>0&&x.pos.order<coords.length-1).sort((a,b)=>a.pos.order-b.pos.order).map(x=>routeStopFromPoint(x.p,x.i));
  return [endpoint(coords[0],'Origen del trazado'),...between,endpoint(coords[coords.length-1],'Destino del trazado')];
 }
-function routeStopChanged(){if(!routeEdit||routeEdit.mode!=='edit')return;if(routeEdit.manualTrace){
+function routeStopChanged(){if(!routeEdit||routeEdit.mode!=='edit')return;placesPanel.closeRoutePicker();if(routeEdit.manualTrace){
  routeEdit.coords=routeEdit.stops.map(stop=>[stop.lat,stop.lon]);
  routeEdit.recalculated=true;
  editRouteStatus(mapCreateMode==='route-edit-trace'?'Marca las curvas y cruces en orden hacia el destino. Pulsa Guardar trazado cuando termines.':'Trazado manual listo para guardar.');
@@ -425,19 +425,36 @@ async function recalculateEditedSection(edit,index,indices,newPoint){
  finally{routeEditBusy=false;$('routeEditSave').disabled=false;$('routeEditCalculate').disabled=false;if(routeEdit===edit)drawMap(false)}
 }
 
+function pickRoutePlace(edit){
+ const target=edit.target;
+ const action=target===0?'el origen':target===edit.stops.length-1?'el destino':Number.isInteger(target)?'la parada '+target:'una parada intermedia';
+ drawMap(false);
+ editRouteStatus('Elige '+action+' en el mapa o búscalo en Mis lugares.');
+ void placesPanel.openPlanner(async place=>{
+  const trip=getSelected();
+  if(routeEdit!==edit||edit.target!==target||routeEditBusy||trip?.id!==edit.tripId)throw Error('La edición del tramo ha cambiado.');
+  if(!Number.isInteger(edit.target)&&edit.stops.length>=50)throw Error('Máximo 50 puntos por ruta.');
+  let index=(trip.data.waypoints||[]).findIndex(point=>placesPanel.samePlace(point,place));
+  if(index<0){
+   await placesPanel.addPlacesToTrip(trip,[place]);
+   if(routeEdit!==edit||edit.target!==target||routeEditBusy||getSelected()?.id!==trip.id)return;
+   index=(getSelected().data.waypoints||[]).findIndex(point=>placesPanel.samePlace(point,place));
+  }
+  if(index<0)throw Error('No se ha podido localizar el punto en el viaje.');
+  insertRouteStop(index);
+ });
+}
 $('routeEditAddExisting').onclick=()=>{
  if(routeEdit?.mode!=='edit'||routeEditBusy)return;
- if(!getSelected()?.data.waypoints?.length){editRouteStatus('Este viaje aún no tiene puntos guardados.');return}
  routeEdit.target=null;
  mapCreateMode='route-edit-add-existing';
- drawMap(false);
- editRouteStatus('Pulsa un waypoint del mapa para añadirlo como parada antes del destino.');
+ pickRoutePlace(routeEdit);
 };
-$('routeEditAddMap').onclick=()=>{if(routeEdit?.mode!=='edit'||routeEditBusy)return;mapCreateMode='route-edit-point';editRouteStatus('Pulsa en el mapa para crear el waypoint. Marca «Añadir a este viaje» para usarlo como parada.')};
+$('routeEditAddMap').onclick=()=>{if(routeEdit?.mode!=='edit'||routeEditBusy)return;placesPanel.closeRoutePicker();mapCreateMode='route-edit-point';editRouteStatus('Pulsa en el mapa para crear el waypoint. Marca «Añadir a este viaje» para usarlo como parada.')};
 $('routeEditStops').addEventListener('click',e=>{
  const button=e.target.closest('[data-stop-up],[data-stop-down],[data-stop-remove],[data-stop-target]'),edit=routeEdit;if(!button||!edit||edit.mode!=='edit'||routeEditBusy)return;
  const key=['stopUp','stopDown','stopRemove','stopTarget'].find(k=>button.dataset[k]!==undefined),i=Number(button.dataset[key]),last=edit.stops.length-1;if(!Number.isInteger(i)||i<0||i>last)return;
- if(key==='stopTarget'){edit.target=i;mapCreateMode='route-edit-pick-existing';drawMap(false);editRouteStatus('Pulsa un waypoint del mapa para seleccionarlo o pulsa una zona vacía para crear uno nuevo.');return}
+ if(key==='stopTarget'){edit.target=i;mapCreateMode='route-edit-pick-existing';pickRoutePlace(edit);return}
  if(i===0||i===last)return;
  mapCreateMode='';if(key==='stopRemove')edit.stops.splice(i,1);
  else {const k=i+(key==='stopUp'?-1:1);if(k<=0||k>=last)return;[edit.stops[i],edit.stops[k]]=[edit.stops[k],edit.stops[i]]}
@@ -457,7 +474,7 @@ $('routeEditTrace').onclick=()=>{
  routeStopChanged();
 };
 $('routeEditCalculate').onclick=()=>{if(routeEdit?.mode==='edit'&&!routeEditBusy){$('routeEditCalculate').disabled=true;recalculateEditedSection(routeEdit,null,[],null).finally(()=>{$('routeEditCalculate').disabled=false;$('routeEditSave').disabled=false})}};
-$('routeEditCancel').onclick=()=>{mapCreateMode='';routeEdit=null;$('routeEditPanel').hidden=true;$('routeMapStatus').hidden=true;drawMap(false)};
+$('routeEditCancel').onclick=()=>{placesPanel.closeRoutePicker();mapCreateMode='';routeEdit=null;$('routeEditPanel').hidden=true;$('routeMapStatus').hidden=true;drawMap(false)};
 document.addEventListener('click',e=>{
  const b=e.target.closest('[data-route-edit],[data-route-split]');if(!b||routeEditBusy)return;
  const trip=getSelected(),isEdit=b.dataset.routeEdit!==undefined,index=Number(isEdit?b.dataset.routeEdit:b.dataset.routeSplit),route=trip?.data.rutas?.[index];
