@@ -162,8 +162,68 @@ function ensureTravelMap(){
   maxNativeZoom:17,maxZoom:19,noWrap:true,attribution:'Mapa Topográfico Nacional &copy; IGN España'
  });
  L.control.layers({'Mapa general':streetMap,'Caminos IGN (España)':pathsMap},{},{collapsed:false}).addTo(travelMap);
- mapLayer=L.featureGroup().addTo(travelMap)}
+ mapLayer=L.featureGroup().addTo(travelMap);
+ addLocationControl(travelMap)}
  return travelMap;
+}
+function addLocationControl(map){
+ const locationLayer=L.layerGroup().addTo(map);
+ const control=L.control({position:'topright'});
+ control.onAdd=()=>{
+  const panel=L.DomUtil.create('div','leaflet-bar');
+  const button=document.createElement('button');
+  button.type='button';
+  button.className='light';
+  button.textContent='Mi ubicación';
+  const status=document.createElement('span');
+  status.className='small';
+  status.setAttribute('role','status');
+  status.style.display='block';
+  status.style.maxWidth='15em';
+  panel.append(button,status);
+  L.DomEvent.disableClickPropagation(panel);
+  L.DomEvent.disableScrollPropagation(panel);
+  button.onclick=()=>{
+   if(!navigator.geolocation){
+    status.textContent='Este navegador no permite obtener la ubicación.';
+    return;
+   }
+   button.disabled=true;
+   status.textContent='Buscando tu ubicación…';
+   navigator.geolocation.getCurrentPosition(({coords})=>{
+    button.disabled=false;
+    const {latitude:lat,longitude:lon,accuracy}=coords;
+    const position=[lat,lon];
+    locationLayer.clearLayers();
+    L.circle(position,{radius:accuracy,color:'#1769d2',weight:1,fillOpacity:0.14,interactive:false}).addTo(locationLayer);
+    const popup=document.createElement('div');
+    const precision=document.createElement('p');
+    precision.textContent='Precisión aproximada de '+Math.round(accuracy)+' m';
+    const save=document.createElement('button');
+    save.type='button';
+    save.className='light';
+    save.textContent='Guardar mi ubicación';
+    save.onclick=()=>{
+     map.closePopup();
+     placesPanel.openPlaceEditor({lat,lon});
+    };
+    popup.append(precision,save);
+    const marker=L.circleMarker(position,{radius:7,color:'#fff',weight:3,fillColor:'#1769d2',fillOpacity:1})
+     .bindTooltip('Mi ubicación').bindPopup(popup).addTo(locationLayer);
+    status.textContent='';
+    map.invalidateSize();
+    map.setView(position,Math.max(map.getZoom(),15));
+    marker.openPopup();
+   },error=>{
+    button.disabled=false;
+    status.textContent=error.code===1?'Permite el acceso a la ubicación en los ajustes del navegador.':
+     error.code===3?'No se ha podido obtener la ubicación a tiempo. Prueba de nuevo.':
+     'No se ha podido determinar tu ubicación.';
+   },{enableHighAccuracy:true,maximumAge:0,timeout:15000});
+  };
+  return panel;
+ };
+ control.addTo(map);
 }
 function attachLibraryMap(host){
  const map=ensureTravelMap();
