@@ -1,5 +1,5 @@
 import {mountAreas} from './areas.mjs?v=20261225-mapa-unificado';
-import {mountPlaces} from './lugares.mjs?v=20261225-mapa-unificado';
+import {mountPlaces} from './lugares.mjs?v=20261225-desvincular-puntos';
 import {mountDiary} from './diario.mjs?v=20261210-tramos1';
 import {mountRestaurants} from './restaurantes.mjs?v=20261201-1';
 import {myMapsLinks,myMapsId} from '../lib/my-maps.mjs';
@@ -217,6 +217,7 @@ function drawMap(fit=true){
   }).addTo(mapLayer)
  }
  if(routeEdit?.mode==='edit')renderRouteStops();
+ $('unlink-trip-places').hidden=!owns(selectedMapTrip)||!points.length;
  $('mapInfo').textContent=routes.length+' tramos · '+points.length+' puntos.';
 
  $('routeList').innerHTML=routes.length?routes.map((route,i)=>{
@@ -566,6 +567,35 @@ function openWaypointEditor(coords,index){
  waypointDraft={tripId:trip.id,index,coords,source:point?JSON.stringify(point):null};$('waypointAddToTripLabel').hidden=!!point;$('waypointAddToTrip').checked=false;$('waypointTitle').textContent=point?'Editar punto':'Crear punto';$('waypointName').value=point?.nombre||coords?.nombre||'';$('waypointLat').value=String(point?.lat??coords?.lat??'');$('waypointLon').value=String(point?.lon??coords?.lon??'');$('waypointDescription').value=point?.descripcion||'';$('waypointIcon').value=waypointIconName(point);$('waypointError').textContent='';$('waypointMove').hidden=!point;$('waypointDelete').hidden=!point;waypointDraft.initial=waypointFields();$('waypointEditor').showModal();$('waypointName').focus();
 }
 
+$('unlink-trip-places').onclick=async e=>{
+ const button=e.currentTarget,trip=getSelected();
+ const points=trip?.data.waypoints||[];
+ if(button.disabled||!owns(trip)||!points.length)return;
+ if(routeEdit||mapCreateMode){
+  $('mapInfo').textContent='Termina o cancela la edición del mapa antes de quitar los puntos.';
+  return;
+ }
+ if(!confirm('¿Quitar los '+points.length+' puntos de «'+trip.data.nombre+'»? Se conservarán en Mis lugares y mantendrás el trazado de los tramos.'))return;
+ button.disabled=true;
+ try{
+  await placesPanel.preserveTripPlaces(points);
+  const routes=(trip.data.rutas||[]).map(route=>{
+   if(!route.waypointIds?.length&&!route.routeStops?.some(stop=>stop.pointId))return route;
+   const routeStops=initialRouteStops(route,points).map(({lat,lon,label})=>({lat,lon,label}));
+   return {...route,waypointIds:[],routeStops};
+  });
+  const saved=await saveTravel(trip,{...trip.data,waypoints:[],rutas:routes});
+  if(chosenId===trip.id){
+   placesPanel.closePlanner();
+   selectedMapTrip=saved;
+   selectedPointIndex=null;
+   drawMap();
+   $('mapInfo').textContent+=' Los '+points.length+' puntos quedan en Mis lugares.';
+  }
+ }catch(error){
+  if(chosenId===trip.id)$('mapInfo').textContent='No se han desvinculado los puntos. '+error.message;
+ }finally{button.disabled=false}
+};
 function waypointFields(){return JSON.stringify(['waypointName','waypointLat','waypointLon','waypointDescription','waypointIcon'].map(id=>$(id).value))}
 function currentWaypointDraft(){
  const draft=waypointDraft,trip=getSelected(),point=draft?.index!==null?trip?.data.waypoints?.[draft?.index]:null;
