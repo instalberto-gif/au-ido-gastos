@@ -65,3 +65,7 @@
 .map-expanded .map-sidebar:has(#routeEditPanel:not([hidden]) #routeEditStopControls:not([hidden])) #routeSection > :not(#routeEditPanel){
  display:none;
 }
+
+/* Contain the map overlays so they cannot intercept taps on the route editor. */
+.map-expanded .map-canvas-column{isolation:isolate}
+#routeMapStatus{pointer-events:none}
