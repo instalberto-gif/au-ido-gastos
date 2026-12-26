@@ -109,7 +109,16 @@ function routeStopChanged(){
 function renderRouteStops(){
  const edit=routeEdit,box=$('routeEditStopControls');box.hidden=!edit||edit.mode!=='edit';if(box.hidden)return;
  const points=getSelected()?.data.waypoints||[];
- $('routeEditStops').innerHTML=edit.stops.map((stop,i)=>{const role=i===0?'Origen':i===edit.stops.length-1?'Destino':'Parada '+i,name=esc(stop.label||role),isMiddle=i>0&&i<edit.stops.length-1;return '<li><strong>'+role+'</strong> · '+name+' '+(isMiddle?'<button type="button" class="light" data-stop-target="'+i+'">Cambiar</button> <button type="button" class="light" data-stop-up="'+i+'" '+(i===1?'disabled':'')+' aria-label="Subir '+name+'">↑</button> <button type="button" class="light" data-stop-down="'+i+'" '+(i===edit.stops.length-2?'disabled':'')+' aria-label="Bajar '+name+'">↓</button> <button type="button" class="light" data-stop-remove="'+i+'" aria-label="Quitar '+name+'">✕</button>':'<button type="button" class="light" data-stop-target="'+i+'">Cambiar</button>')+'</li>'}).join('');
+ const last=edit.stops.length-1;
+ $('routeEditDestination').dataset.stopTarget=String(last);
+ $('routeEditEndpoints').textContent='Inicio: '+(edit.stops[0]?.label||'Inicio del trazado')+' · Destino: '+(edit.stops[last]?.label||'Destino del trazado');
+ $('routeEditStops').innerHTML=edit.stops.slice(1,-1).map((stop,index)=>{
+  const i=index+1,name=esc(stop.label||'Parada '+i);
+  return '<li>'+name+' <button type="button" class="light" data-stop-target="'+i+'">Cambiar</button> '+
+   '<button type="button" class="light" data-stop-up="'+i+'" '+(i===1?'disabled':'')+' aria-label="Subir '+name+'">↑</button> '+
+   '<button type="button" class="light" data-stop-down="'+i+'" '+(i===last-1?'disabled':'')+' aria-label="Bajar '+name+'">↓</button> '+
+   '<button type="button" class="light" data-stop-remove="'+i+'" aria-label="Quitar '+name+'">✕</button></li>';
+ }).join('');
  const selected=new Set(edit.stops.map(p=>p.pointIndex).filter(i=>Number.isInteger(i)));
  const suggestions=points.map((p,i)=>({p,i,near:pointAlongRoute(p,edit.referenceCoords).distance})).filter(x=>!selected.has(x.i)&&x.near<=200);
  $('routeEditSuggestions').innerHTML=suggestions.length?'<details><summary>Puntos cercanos sugeridos ('+suggestions.length+')</summary><p class="small">No se incluyen salvo que los añadas.</p>'+suggestions.map(x=>'<p>'+esc(x.p.nombre||'Punto')+' <button type="button" class="light" data-stop-suggest="'+x.i+'">Añadir</button></p>').join('')+'</details>':'';
@@ -445,7 +454,7 @@ $('routeEditAddExisting').onclick=()=>{
  pickRoutePlace(routeEdit);
 };
 $('routeEditAddMap').onclick=()=>{if(routeEdit?.mode!=='edit'||routeEditBusy)return;placesPanel.closeRoutePicker();mapCreateMode='route-edit-point';editRouteStatus('Pulsa en el mapa para crear el waypoint. Marca «Añadir a este viaje» para usarlo como parada.')};
-$('routeEditStops').addEventListener('click',e=>{
+$('routeEditStopControls').addEventListener('click',e=>{
  const button=e.target.closest('[data-stop-up],[data-stop-down],[data-stop-remove],[data-stop-target]'),edit=routeEdit;if(!button||!edit||edit.mode!=='edit'||routeEditBusy)return;
  const key=['stopUp','stopDown','stopRemove','stopTarget'].find(k=>button.dataset[k]!==undefined),i=Number(button.dataset[key]),last=edit.stops.length-1;if(!Number.isInteger(i)||i<0||i>last)return;
  if(key==='stopTarget'){edit.target=i;mapCreateMode='route-edit-pick-existing';pickRoutePlace(edit);return}
@@ -473,7 +482,7 @@ document.addEventListener('click',e=>{
  if(!owns(trip)||trip.id!==selectedMapTrip?.id||!route||!Array.isArray(route.coords)||route.coords.length<2)return;
  if(routeEdit&&!confirm('¿Descartar la edición del tramo que tienes abierta?'))return;
  if(isEdit)placesPanel.closePlanner();
- cancelDraft();routeEdit={mode:isEdit?'edit':'split',tripId:trip.id,index,source:JSON.stringify(route),coords:route.coords.map(p=>[...p]),straightFallback:route.straightFallback,manualTrace:route.manualTrace,referenceCoords:route.coords.map(p=>[...p]),stops:isEdit?initialRouteStops(route,trip.data.waypoints||[]):[],target:null};hiddenRoutes.delete(index);$('routeEditPanel').hidden=false;$('routeEditSave').hidden=!isEdit;$('routeEditSave').disabled=false;$('routeMapStatus').hidden=!isEdit;$('routeEditStopControls').hidden=!isEdit;if(isEdit){$('routeEditDay').innerHTML=dateOptions(tripDates(trip.data),route.fecha);$('routeEditType').value=routeType(route.tipo);routeEdit.name=route.nombre||'Tramo '+(index+1);$('routeEditName').textContent=routeEdit.name;}
+ cancelDraft();routeEdit={mode:isEdit?'edit':'split',tripId:trip.id,index,source:JSON.stringify(route),coords:route.coords.map(p=>[...p]),straightFallback:route.straightFallback,manualTrace:route.manualTrace,referenceCoords:route.coords.map(p=>[...p]),stops:isEdit?initialRouteStops(route,trip.data.waypoints||[]):[],target:null};hiddenRoutes.delete(index);$('routeEditPanel').hidden=false;$('routeEditSave').hidden=!isEdit;$('routeEditSave').disabled=false;$('routeMapStatus').hidden=!isEdit;$('routeEditStopControls').hidden=!isEdit;if(isEdit){$('routeEditDay').innerHTML=dateOptions(tripDates(trip.data),route.fecha);$('routeEditType').value=routeType(route.tipo);routeEdit.name=route.nombre||'Tramo '+(index+1);$('routeEditName').textContent=routeEdit.name;renderRouteStops();}
  editRouteStatus(isEdit?'Añade o cambia los puntos en orden para actualizar el trazado.':'Pulsa sobre el trazado del tramo para elegir el punto de división.');drawMap(false);
  if(isEdit&&$('mapPanel').classList.contains('map-expanded'))$('mapSidebar').scrollTop=0;
 });
