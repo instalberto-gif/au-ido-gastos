@@ -69,3 +69,5 @@
 /* Contain the map overlays so they cannot intercept taps on the route editor. */
 .map-expanded .map-canvas-column{isolation:isolate}
 #routeMapStatus{pointer-events:none}
+
+.travel-layer-control .leaflet-control-layers-toggle{width:auto;height:auto;padding:7px 12px;background-image:none;font-weight:600;color:#242426;text-decoration:none}

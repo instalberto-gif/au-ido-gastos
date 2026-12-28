@@ -199,7 +199,24 @@ function ensureTravelMap(){
  const pathsMap=L.tileLayer('https://www.ign.es/wmts/mapa-raster?layer=MTN&style=default&tilematrixset=GoogleMapsCompatible&Service=WMTS&Request=GetTile&Version=1.0.0&Format=image%2Fjpeg&TileMatrix={z}&TileCol={x}&TileRow={y}',{
   maxNativeZoom:17,maxZoom:19,noWrap:true,attribution:'Mapa Topográfico Nacional &copy; IGN España'
  });
- L.control.layers({'Mapa general':streetMap,'Caminos IGN (España)':pathsMap},{},{collapsed:false}).addTo(travelMap);
+ const aerialMap=L.tileLayer('https://tms-pnoa-ma.idee.es/1.0.0/pnoa-ma/{z}/{x}/{-y}.jpeg',{
+  maxZoom:19,noWrap:true,attribution:'Ortofoto PNOA / Sentinel-2 · IGN'
+ });
+ const protectedAreas=L.tileLayer.wms('https://iepnb.gob.es/geoserver/ENP/enp/wms',{
+  layers:'ENP:enp',format:'image/png',transparent:true,opacity:0.55,zIndex:10,maxZoom:19,noWrap:true,
+  attribution:'Espacios Naturales Protegidos · MITECO'
+ });
+ const layerControl=L.control.layers({
+  'Carreteras · OpenStreetMap':streetMap,
+  'Topográfico · IGN (España)':pathsMap,
+  'Foto aérea · PNOA (España)':aerialMap
+ },{'Espacios naturales protegidos · MITECO':protectedAreas},{position:'topleft'}).addTo(travelMap);
+ const layerMenu=layerControl.getContainer();
+ layerMenu.classList.add('travel-layer-control');
+ const layerToggle=layerMenu.querySelector('.leaflet-control-layers-toggle');
+ layerToggle.textContent='Capas';
+ layerToggle.title='Capas del mapa';
+ layerToggle.setAttribute('aria-label','Capas del mapa');
  mapLayer=L.featureGroup().addTo(travelMap);
  addLocationControl(travelMap)}
  return travelMap;
