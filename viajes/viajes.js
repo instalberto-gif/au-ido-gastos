@@ -1,5 +1,5 @@
 import {mountAreas} from './areas.mjs?v=20261225-mapa-unificado';
-import {mountPlaces} from './lugares.mjs?v=20261228-area-ac';
+import {mountPlaces} from './lugares.mjs?v=20261228-lotes-revision';
 import {mountDiary} from './diario.mjs?v=20261210-tramos1';
 import {mountRestaurants} from './restaurantes.mjs?v=20261201-1';
 import {myMapsLinks,myMapsId} from '../lib/my-maps.mjs';
@@ -871,7 +871,7 @@ $('gpxFile').onchange=async e=>{
    await saveTravel(trip,{...trip.data,rutas:[...(trip.data.rutas||[]),...routes]});
    if(chosenId===trip.id){selectedMapTrip=getSelected();drawMap();$('mapInfo').textContent+=' Tramos importados: '+routes.length+'.'}
   }
-  if(points.length)await placesPanel.previewImport(points,{status:$('mapInfo')});
+  if(points.length)await placesPanel.previewImport(points,{status:$('mapInfo'),fileName:f.name});
  }catch(x){$('mapInfo').textContent=x.message}finally{e.target.value=''}
 };
 $('backup').onclick=()=>{try{if(!account)throw Error('Inicia sesión primero.');downloadJson(makeTravelBackup(rows,userId()),'AU-Ido-viajes-'+new Date().toISOString().slice(0,10)+'.json');msg('Copia descargada de tus viajes propios, con rutas y puntos. Los permisos no se incluyen.')}catch(e){msg(e.message)}};

@@ -1,8 +1,78 @@
 
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const $=id=>document.getElementById(id);
+// Las coincidencias dudosas requieren una selección explícita. Las exactas no se duplican.
+const importName=p=>String(p.nombre||'').normalize('NFD').replace(/\p{M}/gu,'').toLocaleLowerCase('es').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+const genericImportName=s=>!s||/^(punto|waypoint|ubicacion|sin nombre)( \d+)?$/.test(s);
+export function distanceMeters(a,b){
+ const rad=Math.PI/180,dy=(b.lat-a.lat)*rad,dx=(b.lon-a.lon)*rad;
+ const q=Math.sin(dy/2)**2+Math.cos(a.lat*rad)*Math.cos(b.lat*rad)*Math.sin(dx/2)**2;
+ return 12742000*Math.asin(Math.sqrt(Math.max(0,Math.min(1,q))));
+}
+function editDistanceAtMost(a,b,max){
+ if(Math.abs(a.length-b.length)>max)return false;
+ let prefix=0;while(prefix<a.length&&prefix<b.length&&a[prefix]===b[prefix])prefix++;
+ let endA=a.length,endB=b.length;
+ while(endA>prefix&&endB>prefix&&a[endA-1]===b[endB-1]){endA--;endB--}
+ a=a.slice(prefix,endA);b=b.slice(prefix,endB);
+ if(!a.length||!b.length)return Math.max(a.length,b.length)<=max;
+ let prev=Array.from({length:b.length+1},(_,i)=>i),row=new Array(b.length+1);
+ for(let i=1;i<=a.length;i++){
+  const first=Math.max(1,i-max),last=Math.min(b.length,i+max);
+  row[0]=i; if(first>1)row[first-1]=max+1; if(last<b.length)row[last+1]=max+1;
+  let min=first===1?i:max+1;
+  for(let k=first;k<=last;k++){row[k]=Math.min(row[k-1]+1,prev[k]+1,prev[k-1]+(a[i-1]===b[k-1]?0:1));min=Math.min(min,row[k])}
+  if(min>max)return false;
+  [prev,row]=[row,prev];
+ }
+ return prev[b.length]<=max;
+}
+function similarImportNames(a,b){
+ if(genericImportName(a)||genericImportName(b))return false;
+ if(a===b)return true;
+ const short=a.length<=b.length?a:b,long=a.length<=b.length?b:a;
+ if(short.length<5)return false;
+ if(long.includes(short)&&short.length/long.length>=.65)return true;
+ return editDistanceAtMost(short,long,short.length>=12?2:1);
+}
+export function reviewImport(points,known){
+ const candidates=known.map(p=>({p,n:importName(p)}));
+ const items=[];let duplicates=0;
+ for(const p of points){
+  const n=importName(p),matches=[];let exact=false,matchCount=0;
+  for(const entry of candidates){
+   const other=entry.p,distance=distanceMeters(p,other);
+   if(n===entry.n&&distance<=15){exact=true;break}
+   const close=distance<=50,similar=similarImportNames(n,entry.n);
+   if(close||similar){
+    matchCount++;
+    if(matches.length<3||distance<matches[matches.length-1].distance){
+     matches.push({place:other,distance,reason:close&&similar?'nombre y proximidad':close?'proximidad':'nombre similar'});
+     matches.sort((a,b)=>a.distance-b.distance);
+     if(matches.length>3)matches.pop();
+    }
+   }
+  }
+  if(exact){duplicates++;continue}
+  matches.sort((a,b)=>a.distance-b.distance);
+  items.push({p,matches,matchCount});
+  candidates.push({p,n});
+ }
+ return {items,duplicates};
+}
+const pacaImported=p=>typeof p.descripcion==='string'&&/\bFuente:\s*La P\.A\.C\.A\.\s*·\s*código\s+\d+\b/i.test(p.descripcion);
+function placeBatch(p){
+ if(p.lote_id)return {id:p.lote_id,name:p.lote_nombre||'Importación',file:p.lote_archivo||''};
+ if(pacaImported(p))return {id:'paca-legacy',name:'P.A.C.A. · Áreas AC',file:''};
+ return null;
+}
+function batchColor(id){
+ if(!id)return '#485563';
+ let hash=0;for(const c of id)hash=(Math.imul(hash,31)+c.charCodeAt(0))>>>0;
+ return 'hsl('+(hash%360)+' 75% 37%)';
+}
 export function mountPlaces({api,account,rows,getTrip,owns,saveTravel,kmzPoints,parsePointKml,getMap,attachLibraryMap,detachLibraryMap,waypointIcons,onTripChanged}){
- let places=[],pending=[],editing=null,tripSelection=[];
+ let places=[],pending=[],editing=null,tripSelection=[],importPoints=[],importFile='',importBatchId=null;
  const planner=$('place-planner');
  const waypointCategories=new Map(Array.from($('waypointIcon').options,option=>[
   option.value,option.textContent.replace(/^[^\p{L}]+/u,'').trim()
@@ -68,10 +138,10 @@ export function mountPlaces({api,account,rows,getTrip,owns,saveTravel,kmzPoints,
  }
  function placeMarker(place,layer,content){
   const icon=waypointIcons[place.icono]||waypointIcons[placeIcon(place.categoria)];
-  const mark=place.visitado?'✓':'○';
+  const mark=place.visitado?'✓':'○',batch=placeBatch(place);
   return L.marker([place.lat,place.lon],{title:place.nombre,alt:place.nombre,zIndexOffset:1000,icon:L.divIcon({
    className:'',iconSize:[44,26],iconAnchor:[22,13],
-   html:'<span style="display:inline-block;background:white;color:#1c242c;border:1px solid #485563;border-radius:12px;padding:3px 5px;white-space:nowrap">'+icon+' '+mark+'</span>'
+   html:'<span style="display:inline-block;background:white;color:#1c242c;border:'+(batch?'3px':'1px')+' solid '+batchColor(batch?.id)+';border-radius:12px;padding:3px 5px;white-space:nowrap">'+icon+' '+mark+'</span>'
   })}).bindPopup(content).addTo(layer);
  }
  function render(event){
@@ -93,7 +163,11 @@ export function mountPlaces({api,account,rows,getTrip,owns,saveTravel,kmzPoints,
   const categories=[...new Set(available.map(p=>p.categoria).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'es'));
   categoryField.innerHTML='<option value="">Todas las categorías</option>'+categories.map(c=>'<option value="'+esc(c)+'">'+esc(c)+'</option>').join('');
   categoryField.value=categories.includes(category)?category:'';
-  const list=available.filter(p=>(!search||[p.nombre,p.categoria,p.descripcion].join(' ').toLocaleLowerCase('es').includes(search))&&(!categoryField.value||p.categoria===categoryField.value)&&(!visited||(visited==='si')===!!p.visitado));
+  const batchField=$('places-filter-batch'),selectedBatch=batchField.value;
+  const batches=new Map(available.map(placeBatch).filter(Boolean).map(b=>[b.id,b]));
+  batchField.replaceChildren(new Option('Todos los orígenes',''),new Option('Sin lote','manual'),...[...batches.values()].sort((a,b)=>a.name.localeCompare(b.name,'es')).map(b=>new Option(b.name+(b.file?' · '+b.file:''),b.id)));
+  batchField.value=selectedBatch==='manual'||batches.has(selectedBatch)?selectedBatch:'';
+  const list=available.filter(p=>(!batchField.value||(placeBatch(p)?.id||'manual')===batchField.value)&&(!search||[p.nombre,p.categoria,p.descripcion,placeBatch(p)?.name].join(' ').toLocaleLowerCase('es').includes(search))&&(!categoryField.value||p.categoria===categoryField.value)&&(!visited||(visited==='si')===!!p.visitado));
   $('places-count').textContent=list.length+' de '+available.length+' lugares';
   placesLayer?.clearLayers();
   contextRoutes?.clearLayers();
@@ -107,8 +181,9 @@ export function mountPlaces({api,account,rows,getTrip,owns,saveTravel,kmzPoints,
    if(!placesLayer||!Number.isFinite(p.lat)||!Number.isFinite(p.lon))continue;
    const id=esc(key(p)),name=esc(p.nombre);
    const related=p.sourceTrip||(p.id?rows().filter(t=>(t.data.waypoints||[]).some(w=>w.placeId===p.id)).map(t=>t.data.nombre).join(', '):'');
+   const batch=placeBatch(p);
    const detail='<strong>'+name+'</strong><p>'+esc(p.categoria||'Otro')+' · '+placeVisitLabel(p)+'</p>'+
-    (related?'<p>Viajes relacionados: '+esc(related)+'</p>':'')+(p.descripcion?'<p>'+esc(p.descripcion)+'</p>':'');
+    (batch?'<p><span style="color:'+batchColor(batch.id)+'">●</span> Lote: '+esc(batch.name)+(batch.file?' · '+esc(batch.file):'')+'</p>':'')+(related?'<p>Viajes relacionados: '+esc(related)+'</p>':'')+(p.descripcion?'<p>'+esc(p.descripcion)+'</p>':'');
    const alreadyAdded=Boolean(planningTripId&&tripPoints.some(point=>samePlace(point,p)));
    const actions='<button type="button" class="light" data-place-edit="'+id+'">'+(p.id?'Editar':'Guardar en la colección')+'</button> '+
     (alreadyAdded&&!selectRoutePlace?'<small>Ya está en el viaje</small>':'<button type="button" class="light" data-place-add="'+id+'">'+(selectRoutePlace?'Usar en este tramo':planningTripId?'Añadir a este viaje':'Añadir a un viaje')+'</button>');
@@ -207,7 +282,7 @@ export function mountPlaces({api,account,rows,getTrip,owns,saveTravel,kmzPoints,
  }
  $('places-open-trip').onclick=()=>planningTripId?closePlanner():openPlanner();
  function resetFilters(){
-  for(const id of ['places-search','places-filter-trip','places-filter-category','places-filter-visited'])$(id).value='';
+  for(const id of ['places-search','places-filter-trip','places-filter-category','places-filter-visited','places-filter-batch'])$(id).value='';
   mapSelection.clear();
   updateMapSelection();
  }
@@ -310,7 +385,7 @@ export function mountPlaces({api,account,rows,getTrip,owns,saveTravel,kmzPoints,
   updateMapSelection();
  });
  $('places-close').onclick=()=>$('places-dialog').close();
- for(const id of ['places-search','places-filter-trip','places-filter-category','places-filter-visited'])$(id).addEventListener('input',render);
+ for(const id of ['places-search','places-filter-trip','places-filter-category','places-filter-visited','places-filter-batch'])$(id).addEventListener('input',render);
  let pickHandler=null,pickMap=null;
  function cancelPlacePick(){
   if(!pickHandler)return;
@@ -419,50 +494,64 @@ export function mountPlaces({api,account,rows,getTrip,owns,saveTravel,kmzPoints,
    const xml=new DOMParser().parseFromString(await file.text(),'application/xml');if(xml.querySelector('parsererror')||xml.documentElement.localName!=='gpx')throw Error('El archivo GPX no es válido.');
    points=Array.from(xml.getElementsByTagNameNS('*','wpt')).map(n=>({lat:Number(n.getAttribute('lat')),lon:Number(n.getAttribute('lon')),nombre:(n.getElementsByTagNameNS('*','name')[0]?.textContent?.trim()||'Punto').slice(0,120),descripcion:(n.getElementsByTagNameNS('*','desc')[0]?.textContent||'').trim().slice(0,5000),icono:n.getElementsByTagNameNS('*','sym')[0]?.textContent?.trim(),valid:n.hasAttribute('lat')&&n.hasAttribute('lon')})).filter(p=>p.valid&&Number.isFinite(p.lat)&&Number.isFinite(p.lon)&&Math.abs(p.lat)<=90&&Math.abs(p.lon)<=180);
   }else throw Error('Selecciona un archivo GPX, KML o KMZ.');
-  await previewImport(points,{status:$('places-status')});
+  await previewImport(points,{status:$('places-status'),fileName:file.name});
  }catch(x){error(x)}finally{e.target.value=''}};
- async function previewImport(points,{status}){
+ function matchIdentity(m){
+  const p=m.place;return JSON.stringify([p.id||null,importName(p),p.lat,p.lon]);
+ }
+ function showImportReview(known){
+  const result=reviewImport(importPoints,known);
+  pending=result.items;
+  let doubtful=0;
+  $('place-import-list').innerHTML=pending.map(({p,matches,matchCount},i)=>{
+   if(matches.length)doubtful++;
+   const details=matches.slice(0,3).map(m=>esc(m.place.nombre)+' · '+(m.distance<1000?Math.round(m.distance)+' m':(m.distance/1000).toFixed(1)+' km')+' · '+esc(m.reason)).join('<br>');
+   return '<div style="padding:8px 0;border-bottom:1px solid #ddd"><label><input type="checkbox" data-import-place="'+i+'" '+(matches.length?'':'checked')+'> '+esc(p.nombre)+' · '+p.lat.toFixed(5)+', '+p.lon.toFixed(5)+'</label>'+
+    (matches.length?'<div style="margin-left:24px;color:#8b4513"><strong>Revisar antes de importar</strong><br>'+details+(matchCount>3?'<br>Y '+(matchCount-3)+' más':'')+'</div>':'')+'</div>';
+  }).join('');
+  $('place-import-status').textContent=(pending.length-doubtful)+' nuevos · '+doubtful+' posibles duplicados · '+result.duplicates+' duplicados exactos omitidos. Marca solo las coincidencias que sean lugares distintos.';
+  $('place-import-save').disabled=!pending.length;
+ }
+ async function previewImport(points,{status,fileName='Importación'}){
   if(!points.length)throw Error('No se han encontrado puntos válidos.');
   if(points.length>3000)throw Error('El archivo contiene más de 3000 puntos.');
   await fetchPlaces();
   importStatus=status;
-  const known=plannerPlaces();
-  let duplicates=0;
-  pending=[];
-  for(const p of points){
-   if(known.some(place=>samePlace(place,p))){duplicates++;continue}
-   const possible=known.some(place=>nearby(place,p));
-   pending.push({...p,possible});
-   known.push(p);
-  }
-  $('place-import-list').innerHTML=pending.map((p,i)=>'<label><input type="checkbox" data-import-place="'+i+'" '+(p.possible?'':'checked')+'> '+esc(p.nombre)+' · '+p.lat.toFixed(5)+', '+p.lon.toFixed(5)+(p.possible?' · posible coincidencia cercana':'')+'</label><br>').join('');
-  $('place-import-status').textContent=duplicates+' duplicado(s) omitido(s). Revisa las posibles coincidencias que aparecen desmarcadas.';
-  $('place-import-save').disabled=!pending.length;
+  importPoints=points;
+  importFile=String(fileName).slice(0,255);
+  importBatchId=crypto.randomUUID();
+  $('place-import-batch').value=importFile.replace(/\.[^.]+$/,'').slice(0,120);
+  showImportReview(plannerPlaces());
   $('place-import-dialog').showModal();
  }
  $('place-import-cancel').onclick=()=>$('place-import-dialog').close();
  $('place-import-save').onclick=async()=>{
   const selected=Array.from($('place-import-list').querySelectorAll('input:checked')).map(x=>pending[Number(x.dataset.importPlace)]).filter(Boolean);
   if(!selected.length){$('place-import-status').textContent='Selecciona al menos un punto.';return}
+  const batchName=$('place-import-batch').value.trim();
+  if(!batchName){$('place-import-status').textContent='Introduce el nombre del lote.';return}
   $('place-import-save').disabled=true;
   $('place-import-cancel').disabled=true;
   try{
    await fetchPlaces();
-   const known=plannerPlaces(),fresh=[];
-   for(const p of selected){
-    if(known.some(place=>samePlace(place,p)))continue;
-    fresh.push(placeRecord(p));
-    known.push(p);
+   const known=plannerPlaces(),checked=reviewImport(selected.map(item=>item.p),known),byPoint=new Map(selected.map(item=>[item.p,{count:item.matchCount,ids:new Set(item.matches.map(matchIdentity))}]));
+   // Si ha aparecido una coincidencia desde la vista previa, vuelve a pedir confirmación.
+   if(checked.items.some(item=>item.matchCount>byPoint.get(item.p).count||item.matches.some(m=>!byPoint.get(item.p).ids.has(matchIdentity(m))))){
+    showImportReview(known);
+    $('place-import-status').textContent='Han aparecido nuevas coincidencias. Revisa de nuevo la selección. '+$('place-import-status').textContent;
+    return;
    }
+   const fresh=checked.items.map(({p})=>({...placeRecord(p),lote_id:importBatchId,lote_nombre:batchName,lote_archivo:importFile}));
    if(fresh.length){
     const saved=await api('au_ido_lugares',{method:'POST',body:JSON.stringify(fresh)});
+    if(saved?.length!==fresh.length)throw Error('No se pudo confirmar la importación completa. Vuelve a revisar Mis lugares.');
     places.push(...saved);
    }
    $('place-import-dialog').close();
    render();
-   if(importStatus)importStatus.textContent=fresh.length+' lugares guardados en Mis lugares. '+(selected.length-fresh.length)+' duplicado(s) detectado(s) al guardar.';
+   if(importStatus)importStatus.textContent=fresh.length+' lugares guardados en el lote «'+batchName+'». '+checked.duplicates+' duplicado(s) detectado(s) al guardar.';
   }catch(x){$('place-import-status').textContent=x.message}
-  finally{$('place-import-save').disabled=false;$('place-import-cancel').disabled=false}
+  finally{$('place-import-save').disabled=!pending.length;$('place-import-cancel').disabled=false}
  };
  document.addEventListener('click',async e=>{const b=e.target.closest('[data-point-to-library]');if(!b)return;try{
   const trip=getTrip(),p=trip?.data.waypoints?.[Number(b.dataset.pointToLibrary)];if(!p||!owns(trip))return;await ensurePlace(p);
