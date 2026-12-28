@@ -13,10 +13,19 @@ export function mountPlaces({api,account,rows,getTrip,owns,saveTravel,kmzPoints,
  const nearby=(a,b)=>Math.hypot((a.lat-b.lat)*111195,(a.lon-b.lon)*111195*Math.cos((a.lat+b.lat)*Math.PI/360))<=15;
  const samePlace=(a,b)=>Boolean((a.placeId&&a.placeId===b.id)||(b.placeId&&b.placeId===a.id)||(a.id&&a.id===b.id)||(normalizedName(a)===normalizedName(b)&&nearby(a,b)));
  const key=p=>String(p.nombre||'').trim().toLocaleLowerCase('es')+'|'+Number(p.lat).toFixed(5)+'|'+Number(p.lon).toFixed(5);
+ function withPacaCategory(place){
+  const hasDefaultCategory=!place.categoria||['otro','punto'].includes(normalizedName({nombre:place.categoria}));
+  const defaultIcon=!place.icono||place.icono==='punto';
+  const imported=typeof place.descripcion==='string'&&/\bFuente:\s*La P\.A\.C\.A\.\s*·\s*código\s+\d+\b/i.test(place.descripcion);
+  const unedited=place.created_at&&place.updated_at&&Date.parse(place.created_at)===Date.parse(place.updated_at);
+  return hasDefaultCategory&&defaultIcon&&imported&&unedited
+   ?{...place,categoria:waypointCategories.get('autocaravana'),icono:'autocaravana'}
+   :place;
+ }
  async function fetchPlaces(){
   const loaded=[];
   for(let offset=0;;offset+=500){const batch=await api('au_ido_lugares?select=*&order=nombre,id&limit=500&offset='+offset);loaded.push(...batch);if(batch.length<500)break}
-  places=loaded;
+  places=loaded.map(withPacaCategory);
  }
  async function reload(){
   await fetchPlaces();
