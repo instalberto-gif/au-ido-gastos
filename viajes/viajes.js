@@ -1,5 +1,5 @@
 import {mountAreas} from './areas.mjs?v=20261225-mapa-unificado';
-import {mountPlaces} from './lugares.mjs?v=20261225-paradas-mis-lugares';
+import {mountPlaces} from './lugares.mjs?v=20261228-area-ac';
 import {mountDiary} from './diario.mjs?v=20261210-tramos1';
 import {mountRestaurants} from './restaurantes.mjs?v=20261201-1';
 import {myMapsLinks,myMapsId} from '../lib/my-maps.mjs';
