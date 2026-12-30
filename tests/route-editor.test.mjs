@@ -9,25 +9,30 @@ const {initialRouteStops}=new Function(dist+stops+';return {initialRouteStops}')
 test('Los puntos cercanos no se incorporan automáticamente a tramos antiguos',()=>{const route={coords:[[39,-1],[39,-0.5]]},points=[{lat:39,lon:-.75,nombre:'Cercano'}];const list=initialRouteStops(route,points);assert.equal(list.length,2)});
 test('Las paradas elegidas mantienen el orden guardado aunque cambie la lista de waypoints',()=>{const route={coords:[[39,-1],[39,-.5]],routeStops:[{lat:39,lon:-1,label:'Origen',pointId:null},{lat:39,lon:-.6,label:'B',pointId:'b'},{lat:39,lon:-.8,label:'A',pointId:'a'},{lat:39,lon:-.5,label:'Destino',pointId:null}]},points=[{lat:39,lon:-.8,nombre:'A',routePointId:'a'},{lat:39,lon:-.6,nombre:'B',routePointId:'b'}];assert.deepEqual(initialRouteStops(route,points).map(x=>x.label),['Origen','B','A','Destino'])});
 test('En tramos anteriores solo se incorporan los puntos asociados',()=>{const route={coords:[[39,-1],[39,-.5]],waypointIds:['a']},points=[{lat:39,lon:-.7,nombre:'A',routePointId:'a'},{lat:39,lon:-.8,nombre:'Cercano'}];assert.deepEqual(initialRouteStops(route,points).map(x=>x.label),['Origen del trazado','A','Destino del trazado'])});
-const start=source.indexOf('async function recalculateEditedSection'),end=source.indexOf("$('routeEditAddSaved').onclick",start);
-const calc=source.slice(start,end);
-async function runCalc(fail=false){
- const fields={};for(const [k,v] of Object.entries({routeEditKey:'key',routeEditLength:'7.42',routeEditWidth:'2.4',routeEditHeight:'3',routeEditWeight:'3.5'}))fields[k]={value:v};for(const k of ['routeEditSave','routeEditCalculate','routeEditRemember','routeEditAvoidTolls','routeEditAvoidFerries'])fields[k]={checked:false,disabled:false};const edit={mode:'edit',coords:[[39,-1],[39,-.5]],stops:[{lat:39,lon:-1},{lat:39,lon:-.6},{lat:39,lon:-.8},{lat:39,lon:-.5}]},c={edit,fields,fail};
- const run=new Function('c',`let routeEdit=c.edit,routeEditBusy=false;const $=id=>c.fields[id],editRouteStatus=s=>c.status=s,drawMap=()=>{},updateRememberedOrsKey=()=>{},fetch=async(url,opts)=>{c.body=JSON.parse(opts.body);return c.fail?{ok:false,status:503,json:async()=>({})}:{ok:true,json:async()=>({features:[{geometry:{type:'LineString',coordinates:c.body.coordinates}}]})}};${calc};return recalculateEditedSection(routeEdit,null,[],null);`);await run(c);return c;
-}
-test('El planificador recibe todos los puntos en el orden seleccionado',async()=>{const c=await runCalc();assert.deepEqual(c.body.coordinates,[[-1,39],[-.6,39],[-.8,39],[-.5,39]]);assert.equal(c.edit.recalculated,true)});
-test('Un fallo del servicio conserva el trazado anterior',async()=>{const c=await runCalc(true);assert.deepEqual(c.edit.coords,[[39,-1],[39,-.5]]);assert.equal(c.edit.recalculated,false);assert.match(c.status,/503/)});
-
+const changeStart=source.indexOf('function routeStopChanged()'),changeEnd=source.indexOf('function renderRouteStops()',changeStart);
+const change=source.slice(changeStart,changeEnd);
+test('Editar paradas actualiza el trazado manual en el orden elegido',()=>{
+ const edit={mode:'edit',stops:[{lat:39,lon:-1},{lat:40,lon:-2},{lat:39,lon:-3}]},c={edit};
+ const run=new Function('c',`let routeEdit=c.edit,mapCreateMode='';const placesPanel={closeRoutePicker(){}},editRouteStatus=s=>c.status=s,renderRouteStops=()=>{},drawMap=()=>{};${change};return routeStopChanged();`);run(c);
+ assert.deepEqual(edit.coords,[[39,-1],[40,-2],[39,-3]]);assert.equal(edit.manualTrace,true);assert.equal(edit.geometryChanged,true);assert.equal(edit.straightFallback,false);
+});
+test('Sin edición activa se conserva el trazado',()=>{
+ const c={edit:{mode:'split',coords:[[39,-1],[40,-2]]}};
+ const run=new Function('c',`let routeEdit=c.edit;const placesPanel={closeRoutePicker(){throw Error('No debe cerrar')}},editRouteStatus=()=>{},renderRouteStops=()=>{},drawMap=()=>{};${change};return routeStopChanged();`);run(c);
+ assert.deepEqual(c.edit.coords,[[39,-1],[40,-2]]);assert.equal(c.edit.geometryChanged,undefined);
+});
 test('El waypoint se guarda de inmediato sin modificar el tramo',async()=>{
- const begin=source.indexOf("$('waypointForm').onsubmit="),end=source.indexOf("\ndocument.addEventListener('click',async e=>{",begin),code=source.slice(begin,end),trip={id:'trip',data:{rutas:[{nombre:'original',coords:[[39,-1],[40,-2]]}],waypoints:[]}},fields={};
+ const begin=source.indexOf("$('waypointForm').onsubmit="),end=source.indexOf("\ndocument.addEventListener('click',async e=>{",begin),code=source.slice(begin,end);
+ const trip={id:'trip',data:{rutas:[{nombre:'original',coords:[[39,-1],[40,-2]]}],waypoints:[]}},fields={};
  for(const [k,v] of Object.entries({waypointName:'Nuevo',waypointDescription:'',waypointLat:'39.5',waypointLon:'-1.5',waypointIcon:'punto'}))fields[k]={value:v};
- for(const k of ['waypointForm','waypointError','waypointSave','waypointMove','waypointDelete','waypointCancel','waypointEditor','mapInfo'])fields[k]={textContent:'',disabled:false,close(){}};
+ for(const k of ['waypointForm','waypointError','waypointSave','waypointMove','waypointDelete','waypointCancel','waypointEditor','mapInfo','waypointAddToTrip'])fields[k]={textContent:'',disabled:false,checked:true,close(){}};
  const c={trip,fields};
- const run=new Function('c',`let waypointDraft={tripId:'trip',index:null,routeTarget:null,routeTripId:'trip'},routeEdit={mode:'edit',tripId:'trip'},selectedMapTrip=null,chosenId='trip';const waypointIcons={punto:'x'},$=id=>c.fields[id],getSelected=()=>c.trip,owns=()=>true,saveTravel=async(t,data)=>{t.data=data},insertRouteStop=i=>c.added=i,drawMap=()=>{},crypto={randomUUID:()=> 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'};${code};return c.fields.waypointForm.onsubmit({preventDefault(){}});`);await run(c);assert.equal(c.trip.data.waypoints[0].nombre,'Nuevo');assert.equal(c.added,0);assert.equal(c.trip.data.rutas[0].nombre,'original');assert.deepEqual(c.trip.data.rutas[0].coords,[[39,-1],[40,-2]]);
+ const run=new Function('c',`let waypointDraft={tripId:'trip',index:null},selectedMapTrip=null,chosenId='trip',routeEdit=null;const waypointIcons={punto:'x'},$=id=>c.fields[id],getSelected=()=>c.trip,owns=()=>true,placesPanel={ensurePlace:async p=>({...p,id:'place'}),samePlace:()=>false},saveTravel=async(t,data)=>{t.data=data},drawMap=()=>{};${code};return c.fields.waypointForm.onsubmit({preventDefault(){}});`);await run(c);
+ assert.equal(trip.data.waypoints[0]?.nombre,'Nuevo');assert.equal(trip.data.waypoints[0].placeId,'place');assert.deepEqual(trip.data.rutas,[{nombre:'original',coords:[[39,-1],[40,-2]]}]);
 });
 
 test('Las flechas y quitar modifican solo paradas intermedias',()=>{
- const begin=source.indexOf("$('routeEditStops').addEventListener('click'"),end=source.indexOf("\n$('routeEditSuggestions').addEventListener",begin),code=source.slice(begin,end),c={handler:null,edit:{mode:'edit',stops:[{label:'Origen'},{label:'A'},{label:'B'},{label:'Destino'}],target:null}};
+ const begin=source.indexOf("$('routeEditStopControls').addEventListener('click'"),end=source.indexOf("\n$('routeEditSuggestions').addEventListener",begin),code=source.slice(begin,end),c={handler:null,edit:{mode:'edit',stops:[{label:'Origen'},{label:'A'},{label:'B'},{label:'Destino'}],target:null}};
  const init=new Function('c',`let routeEdit=c.edit,routeEditBusy=false,mapCreateMode='';const $=()=>({addEventListener:(name,fn)=>c.handler=fn}),renderRouteStops=()=>{},drawMap=()=>{},editRouteStatus=()=>{},routeStopChanged=()=>{};${code}`);init(c);
  const click=dataset=>c.handler({target:{closest:()=>({dataset})}});click({stopDown:'1'});assert.deepEqual(c.edit.stops.map(x=>x.label),['Origen','B','A','Destino']);click({stopRemove:'1'});assert.deepEqual(c.edit.stops.map(x=>x.label),['Origen','A','Destino']);click({stopRemove:'0'});assert.equal(c.edit.stops.length,3);
 });
