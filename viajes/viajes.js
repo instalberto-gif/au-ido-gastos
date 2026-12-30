@@ -104,6 +104,7 @@ $('importBtn').onclick=()=>$('file').click();$('file').onchange=async e=>{try{co
 
 
 
+let bulkRouteMode=false,bulkRouteBusy=false,bulkRouteKey='',bulkRouteIndices=new Set();
 let selectedMapTrip=null,travelMap=null,mapLayer=null,mapTripId='',hiddenRoutes=new Set(),selectedPointIndex=null,selectedRouteIndex=null,routeEdit=null,routeEditBusy=false;
 
 // Distancias aproximadas en metros al trazado, también para tramos GPX con pocos vértices.
@@ -398,12 +399,13 @@ function drawMap(fit=true){
  $('unlink-trip-places').hidden=!owns(selectedMapTrip)||!points.length;
  $('mapInfo').textContent=routes.length+' tramos · '+points.length+' puntos.';
 
+ syncBulkRoutes(routes);
  const dateSet=new Set(tripDates(selectedMapTrip.data)),routeGroups=new Map();
  routes.forEach((route,i)=>{
   if(!matchesType(route,i))return;
   const date=dateSet.has(route.fecha)?route.fecha:'';
   const selected=i===selectedRouteIndex,name=esc(route.nombre||'Tramo '+(i+1));
-  const row='<div class="route-row"><div class="route-main"><label class="route-visibility"><input type="checkbox" data-route-visible="'+i+'" '+(hiddenRoutes.has(i)?'':'checked')+' aria-label="Mostrar '+name+' en el mapa"><span class="route-swatch" style="background:'+routeColor(i)+'"></span></label><button type="button" class="route-select" data-route-select="'+i+'" aria-expanded="'+selected+'">'+name+'<small class="route-metrics">'+(routeTypes[routeType(route.tipo)]||'Sin clasificar')+' · '+routeMetrics(route.coords)+'</small></button></div>'+(selected&&owns(selectedMapTrip)?'<div class="route-actions"><button type="button" class="light" data-route-split="'+i+'">Dividir</button><button type="button" class="light" data-route-edit="'+i+'">Modificar ruta</button><button type="button" class="light" data-route-delete="'+i+'">Eliminar</button></div>':'')+'</div>';
+  const row='<div class="route-row"><div class="route-main">'+(bulkRouteMode&&owns(selectedMapTrip)?'<label class="route-bulk-check"><input type="checkbox" data-route-bulk="'+i+'" '+(bulkRouteIndices.has(i)?'checked':'')+' aria-label="Seleccionar para eliminar '+name+'"></label>':'')+'<label class="route-visibility"><input type="checkbox" data-route-visible="'+i+'" '+(hiddenRoutes.has(i)?'':'checked')+' aria-label="Mostrar '+name+' en el mapa"><span class="route-swatch" style="background:'+routeColor(i)+'"></span></label><button type="button" class="route-select" data-route-select="'+i+'" aria-expanded="'+selected+'">'+name+'<small class="route-metrics">'+(routeTypes[routeType(route.tipo)]||'Sin clasificar')+' · '+routeMetrics(route.coords)+'</small></button></div>'+(selected&&owns(selectedMapTrip)&&!bulkRouteMode?'<div class="route-actions"><button type="button" class="light" data-route-split="'+i+'">Dividir</button><button type="button" class="light" data-route-edit="'+i+'">Modificar ruta</button><button type="button" class="light" data-route-delete="'+i+'">Eliminar</button></div>':'')+'</div>';
   routeGroups.set(date,(routeGroups.get(date)||'')+row);
  });
  $('routeList').innerHTML=[...routeGroups].sort(([a],[b])=>a?(b?a.localeCompare(b):-1):1).map(([date,content])=>'<section><h4>'+(date?displayDate(date):'Sin día asignado')+'</h4>'+content+'</section>').join('')||
@@ -417,6 +419,51 @@ function drawMap(fit=true){
  drawDraft();
  if(fit){if(mapLayer.getLayers().length)travelMap.fitBounds(mapLayer.getBounds(),{padding:[22,22],maxZoom:14});else travelMap.setView([40,-3],5)}
 }
+function bulkRouteMatches(route){const filter=$('routeTypeFilter').value;return filter==='all'||routeType(route.tipo)===filter}
+function syncBulkRoutes(routes){
+ const trip=selectedMapTrip,key=trip?trip.id+'|'+trip.updated_at:'';
+ if(key!==bulkRouteKey){bulkRouteKey=key;bulkRouteIndices.clear();bulkRouteMode=false}
+ const allowed=owns(trip);
+ $('routeBulkTools').hidden=!allowed||!routes.length;
+ $('routeBulkActions').hidden=!bulkRouteMode||!allowed;
+ $('routeBulkToggle').textContent=bulkRouteMode?'Cancelar selección':'Seleccionar varios';
+ $('routeBulkCount').textContent=bulkRouteIndices.size+' seleccionados';
+ $('routeBulkDelete').disabled=bulkRouteBusy||!bulkRouteIndices.size;
+ $('routeBulkClear').disabled=bulkRouteBusy||!bulkRouteIndices.size;
+ $('routeBulkAll').disabled=bulkRouteBusy||!routes.some(r=>bulkRouteMatches(r));
+ $('routeBulkToggle').disabled=bulkRouteBusy;
+}
+$('routeBulkToggle').onclick=()=>{
+ if(!owns(selectedMapTrip)||bulkRouteBusy)return;
+ if(routeEdit||routeEditBusy){$('mapInfo').textContent='Termina o cancela la edición antes de seleccionar tramos.';return}
+ bulkRouteMode=!bulkRouteMode;bulkRouteIndices.clear();drawMap(false);
+};
+$('routeBulkAll').onclick=()=>{
+ if(!bulkRouteMode||bulkRouteBusy)return;
+ (selectedMapTrip?.data.rutas||[]).forEach((r,i)=>{if(bulkRouteMatches(r))bulkRouteIndices.add(i)});drawMap(false);
+};
+$('routeBulkClear').onclick=()=>{if(bulkRouteBusy)return;bulkRouteIndices.clear();drawMap(false)};
+document.addEventListener('change',e=>{
+ const v=e.target.dataset.routeBulk;if(v===undefined||!bulkRouteMode||bulkRouteBusy)return;
+ const i=Number(v),routes=selectedMapTrip?.data.rutas||[];
+ if(!Number.isInteger(i)||i<0||i>=routes.length)return;
+ if(e.target.checked)bulkRouteIndices.add(i);else bulkRouteIndices.delete(i);
+ syncBulkRoutes(routes);
+});
+$('routeBulkDelete').onclick=async()=>{
+ const trip=getSelected(),routes=trip?.data.rutas;
+ if(bulkRouteBusy||!bulkRouteMode||!owns(trip)||trip.id!==selectedMapTrip?.id||!Array.isArray(routes)||routeEdit||routeEditBusy)return;
+ if(bulkRouteKey!==trip.id+'|'+trip.updated_at){drawMap(false);$('mapInfo').textContent='El viaje ha cambiado. Selecciona de nuevo los tramos.';return}
+ const indices=new Set([...bulkRouteIndices].filter(i=>Number.isInteger(i)&&i>=0&&i<routes.length));
+ if(!indices.size||!confirm('¿Eliminar '+indices.size+' tramos seleccionados de este viaje? Los puntos de interés se conservan.'))return;
+ bulkRouteBusy=true;syncBulkRoutes(routes);
+ try{
+  await saveTravel(trip,{...trip.data,rutas:routes.filter((_,i)=>!indices.has(i))});
+  bulkRouteIndices.clear();bulkRouteMode=false;hiddenRoutes.clear();
+  if(chosenId===trip.id){selectedRouteIndex=null;selectedMapTrip=getSelected();drawMap(false);$('mapInfo').textContent+=' Tramos eliminados: '+indices.size+'.'}
+ }catch(error){$('mapInfo').textContent=error.message}
+ finally{bulkRouteBusy=false;if(selectedMapTrip)syncBulkRoutes(selectedMapTrip.data.rutas||[])}
+};
 document.addEventListener('click',e=>{const button=e.target.closest('[data-route-select]');if(!button||!selectedMapTrip)return;if(routeEdit){editRouteStatus('Termina o cancela la edición antes de seleccionar otro tramo.');return}const i=Number(button.dataset.routeSelect),routes=selectedMapTrip.data.rutas||[];if(!Number.isInteger(i)||i<0||i>=routes.length)return;selectedRouteIndex=selectedRouteIndex===i?null:i;drawMap(false)});
 document.addEventListener('click',e=>{
  const button=e.target.closest('[data-route-add-point]');if(!button||routeEditBusy)return;
