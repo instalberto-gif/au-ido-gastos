@@ -1,3 +1,4 @@
+import {mountHalta} from './halta.mjs?v=20261230-1';
 
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const $=id=>document.getElementById(id);
@@ -557,5 +558,6 @@ export function mountPlaces({api,account,rows,getTrip,owns,saveTravel,kmzPoints,
   const trip=getTrip(),p=trip?.data.waypoints?.[Number(b.dataset.pointToLibrary)];if(!p||!owns(trip))return;await ensurePlace(p);
   render();error('Punto guardado en Mis lugares.');alert('Punto guardado en Mis lugares.');
  }catch(x){alert(x.message)}});
+ mountHalta({sidebar:placesSidebar,getMap:()=>placesMap||getMap(),previewImport,notify:error});
  return {closePlanner,openPlanner,closeRoutePicker:()=>{if(selectRoutePlace)closePlanner()},addPlacesToTrip,pickPlaceOnMap,openPlaceEditor:editor,ensurePlace,preserveTripPlaces,samePlace,previewImport,isPickingPlace:()=>!!pickHandler};
 }
