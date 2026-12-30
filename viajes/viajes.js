@@ -1,3 +1,4 @@
+import {mountHalta} from './halta.mjs';
 import {mountAreas} from './areas.mjs?v=20261225-mapa-unificado';
 import {mountPlaces} from './lugares.mjs?v=20261228-lotes-revision';
 import {mountDiary} from './diario.mjs?v=20261210-tramos1';
@@ -104,6 +105,7 @@ $('importBtn').onclick=()=>$('file').click();$('file').onchange=async e=>{try{co
 
 
 
+let haltaPanel=null;
 let selectedMapTrip=null,travelMap=null,mapLayer=null,mapTripId='',hiddenRoutes=new Set(),selectedPointIndex=null,selectedRouteIndex=null,routeEdit=null,routeEditBusy=false;
 
 // Distancias aproximadas en metros al trazado, también para tramos GPX con pocos vértices.
@@ -190,7 +192,7 @@ function routeMetrics(coords){
  return '≈ '+km.toLocaleString('es-ES',{minimumFractionDigits:1,maximumFractionDigits:1})+' km · '+(hours?hours+' h ':'')+minutes+' min';
 }
 function streetMapTiles(){return L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap contributors'})}
-function openMap(){selectedMapTrip=getSelected();if(!selectedMapTrip)return;if(mapTripId!==selectedMapTrip.id){placesPanel.closePlanner();mapTripId=selectedMapTrip.id;$('routeTypeFilter').value='all';hiddenRoutes.clear();selectedPointIndex=null;selectedRouteIndex=null;routeEdit=null;$('routeEditPanel').hidden=true;$('routeMapStatus').hidden=true;cancelDraft();}let linked=null;try{linked=myMapsLinks(selectedMapTrip.data.myMapsUrl)}catch{}const google=selectedMapTrip.data.mapProvider==='mymaps'&&linked;$('mymaps-wrap').hidden=!google;$('gpx-wrap').hidden=!!google;$('pointSection').hidden=!!google;$('exportMapGpx').hidden=!!google;$('routeSection').hidden=!!google;$('mapControls').hidden=!!google||!owns(selectedMapTrip);if(google){placesPanel.closePlanner();cancelDraft();if($('mymaps-frame').getAttribute('src')!==linked.embed)$('mymaps-frame').src=linked.embed;$('mymaps-external').href=linked.viewer;$('mapInfo').textContent='Google My Maps · '+selectedMapTrip.data.nombre;return}$('mymaps-frame').removeAttribute('src');if(!window.L){$('mapInfo').textContent='No se ha podido cargar el mapa. Comprueba la conexión a internet.';return}ensureTravelMap();drawMap();setTimeout(()=>travelMap.invalidateSize(),100)}
+function openMap(){selectedMapTrip=getSelected();if(!selectedMapTrip)return;if(mapTripId!==selectedMapTrip.id){haltaPanel?.reset();placesPanel.closePlanner();mapTripId=selectedMapTrip.id;$('routeTypeFilter').value='all';hiddenRoutes.clear();selectedPointIndex=null;selectedRouteIndex=null;routeEdit=null;$('routeEditPanel').hidden=true;$('routeMapStatus').hidden=true;cancelDraft();}let linked=null;try{linked=myMapsLinks(selectedMapTrip.data.myMapsUrl)}catch{}const google=selectedMapTrip.data.mapProvider==='mymaps'&&linked;$('mymaps-wrap').hidden=!google;$('gpx-wrap').hidden=!!google;$('pointSection').hidden=!!google;$('exportMapGpx').hidden=!!google;$('routeSection').hidden=!!google;$('mapControls').hidden=!!google||!owns(selectedMapTrip);if(google){placesPanel.closePlanner();cancelDraft();if($('mymaps-frame').getAttribute('src')!==linked.embed)$('mymaps-frame').src=linked.embed;$('mymaps-external').href=linked.viewer;$('mapInfo').textContent='Google My Maps · '+selectedMapTrip.data.nombre;return}$('mymaps-frame').removeAttribute('src');if(!window.L){$('mapInfo').textContent='No se ha podido cargar el mapa. Comprueba la conexión a internet.';return}ensureTravelMap();drawMap();setTimeout(()=>travelMap.invalidateSize(),100)}
 const travelMapHost=$('travelMap').parentElement;
 let libraryMapActive=false;
 function ensureTravelMap(){
@@ -218,7 +220,16 @@ function ensureTravelMap(){
  layerToggle.title='Capas del mapa';
  layerToggle.setAttribute('aria-label','Capas del mapa');
  mapLayer=L.featureGroup().addTo(travelMap);
- addLocationControl(travelMap)}
+ addLocationControl(travelMap);
+ haltaPanel=mountHalta(travelMap,{
+  canSave:()=>owns(getSelected())&&getSelected()?.id===selectedMapTrip?.id&&!routeEdit&&!mapCreateMode,
+  onSave:(point,type)=>{
+   openWaypointEditor(point,null);
+   if(!$('waypointEditor').open)return;
+   $('waypointDescription').value=point.descripcion.slice(0,500);
+   $('waypointIcon').value=({motorhome_stop:'autocaravana',campsite:'camping'})[type]||'punto';
+  }
+ });}
  return travelMap;
 }
 function addLocationControl(map){
