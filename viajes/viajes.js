@@ -431,12 +431,17 @@ function syncBulkRoutes(routes){
  $('routeBulkDelete').disabled=bulkRouteBusy||!bulkRouteIndices.size;
  $('routeBulkClear').disabled=bulkRouteBusy||!bulkRouteIndices.size;
  $('routeBulkAll').disabled=bulkRouteBusy||!routes.some(r=>bulkRouteMatches(r));
+ $('routeBulkEntire').disabled=bulkRouteBusy||!routes.length;
  $('routeBulkToggle').disabled=bulkRouteBusy;
 }
 $('routeBulkToggle').onclick=()=>{
  if(!owns(selectedMapTrip)||bulkRouteBusy)return;
  if(routeEdit||routeEditBusy){$('mapInfo').textContent='Termina o cancela la edición antes de seleccionar tramos.';return}
  bulkRouteMode=!bulkRouteMode;bulkRouteIndices.clear();drawMap(false);
+};
+$('routeBulkEntire').onclick=()=>{
+ if(!bulkRouteMode||bulkRouteBusy)return;
+ (selectedMapTrip?.data.rutas||[]).forEach((_,i)=>bulkRouteIndices.add(i));drawMap(false);
 };
 $('routeBulkAll').onclick=()=>{
  if(!bulkRouteMode||bulkRouteBusy)return;
